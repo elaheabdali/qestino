@@ -1,28 +1,36 @@
-import { Building2, LayoutDashboard, ShieldCheck } from "lucide-react";
+import { Building2, ClipboardList, LayoutDashboard, ShieldCheck } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
 import { Logo } from "./SiteHeader";
 import type { Role } from "@/server/store";
 
-const NAV: Record<Role, { icon: typeof LayoutDashboard; key: string }[]> = {
-  customer: [{ icon: LayoutDashboard, key: "Dashboard" }],
-  merchant: [{ icon: Building2, key: "Merchant" }],
-  admin: [{ icon: ShieldCheck, key: "Admin" }],
+const NAV: Record<Role, { icon: typeof LayoutDashboard; key: string; href: string }[]> = {
+  customer: [
+    { icon: LayoutDashboard, key: "overview", href: "/dashboard" },
+    { icon: ClipboardList, key: "credit", href: "/dashboard/credit" },
+  ],
+  merchant: [{ icon: Building2, key: "overview", href: "/merchant" }],
+  admin: [
+    { icon: ShieldCheck, key: "overview", href: "/admin" },
+    { icon: ClipboardList, key: "creditQueue", href: "/admin/credit" },
+  ],
 };
 
 export function PanelSidebar({ role }: { role: Role }) {
-  const t = useTranslations();
+  const t = useTranslations("Nav");
   return (
     <div>
       <Logo />
       <nav className="mt-6 space-y-1">
         {NAV[role].map((item) => (
-          <span
+          <Link
             key={item.key}
-            className="flex items-center gap-2 rounded-xl bg-surface-muted px-3 py-2.5 text-sm font-semibold text-foreground"
+            href={item.href}
+            className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-foreground transition hover:bg-surface-muted"
           >
             <item.icon className="h-4 w-4 text-teal" />
-            {t(`${item.key}.overview`)}
-          </span>
+            {t(item.key)}
+          </Link>
         ))}
       </nav>
     </div>

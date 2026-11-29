@@ -1,6 +1,6 @@
 # Qestino (قسطینو)
 
-**Buy now, pay in installments.** Qestino is a BNPL (buy-now-pay-later) credit platform for the Iranian market: customers get shopping credit and a transparent installment schedule, merchants sell on credit and receive settlements, and admins review credit applications and reconcile the money. This repository currently contains **Phase 1** (foundation) — see the roadmap below.
+**Buy now, pay in installments.** Qestino is a BNPL (buy-now-pay-later) credit platform for the Iranian market: customers get shopping credit and a transparent installment schedule, merchants sell on credit and receive settlements, and admins review credit applications and reconcile the money. This repository currently contains **Phases 1–2** (foundation + credit applications) — see the roadmap below.
 
 ## Phase 1 scope
 
@@ -57,6 +57,20 @@ Flow: `POST /api/auth/request-otp` → a 5-digit code is generated, stored **has
 
 **Persistence:** Phase 1 uses an in-memory store behind a clean `DataStore` interface (`src/server/store.ts`). A Prisma + Postgres (Neon) implementation will replace it in a later phase without changing routes or UI.
 
+## Phase 2: Credit applications
+
+**Flow.** A customer completes a 4-step wizard (`/[locale]/dashboard/credit`): personal details → employment → requested amount → documents + review. An admin reviews the queue (`/[locale]/admin/credit`, filter synced to the URL) and approves with a credit limit or rejects with a mandatory reason. The customer watches the outcome on a status timeline in their dashboard.
+
+**Wizard.** React Hook Form + Zod with one schema per step; the national ID field validates the real Iranian national-code checksum (`validateNationalCode` in `src/lib/credit.ts`, unit-tested). The draft **auto-saves** (debounced) to `PUT /api/credit/draft` with a visible "Draft saved" indicator, so an application can be resumed on any device. Money inputs are formatted with the money formatter as the user types (Persian digits in `fa`).
+
+**State machine.** `draft → submitted → under_review → approved | rejected` — encoded once in `src/lib/credit.ts` (`canTransition`) and enforced by every route. Submitting re-validates completeness **on the server** (all steps valid + national card and payslip uploaded); the wizard's own checks are only UX. Opening an application in the admin detail view moves it `submitted → under_review`; a decision made straight from the queue passes through `under_review` first, so no state is ever skipped.
+
+**Suggested-limit rule.** The decision form defaults the limit to `min(requestedAmount, 6 × monthlyIncome)` — six months of income as a conservative, explainable affordability ceiling. The admin can override it; on approval the limit is written to the user record (`user.creditLimit`), which is what later phases spend against.
+
+**Documents.** Drag-and-drop or click upload with per-file states (validating → uploading → done/error), progress tied to the real request, image previews, and a dependency-free canvas square-crop dialog for the national-card photo. Validation is shared client/server (`validateDocument`): JPEG/PNG/WebP/PDF only, ≤ 2 MB; the server also cross-checks the declared size against the actual payload and replaces (never duplicates) a re-uploaded document kind.
+
+**Storage — honest note.** In this phase documents are stored as data URLs inside the in-memory store, so the whole flow is demoable without infrastructure. That is **not** the production design: in Phase 7 uploads move to Vercel Blob and the application row will keep only a storage key — the `CreditDocument` shape and the API contract already anticipate that swap.
+
 ## The installment engine (`src/lib/`)
 
 Money rule: **amounts are always integer Toman — floats are never used for money.**
@@ -103,20 +117,28 @@ messages/            fa.json / en.json (next-intl catalogues)
 src/
   app/
     [locale]/        layout (fonts, dir, providers), landing, login,
-                     dashboard/ merchant/ admin/ (role-guarded shells)
+                     dashboard/ (+ credit wizard), merchant/,
+                     admin/ (+ credit review queue and detail)
     api/auth/        request-otp, verify-otp, me, logout
+    api/credit/      draft (GET/PUT), submit, documents (POST/DELETE)
+    api/admin/credit list, detail, decision
 
     globals.css      design tokens (light/dark)
-  components/        header, calculator, login form, panel shells, toggles
+  components/        header, calculator, login form, panel shells, toggles,
+                     credit wizard, document uploader + crop, credit status
+                     timeline, admin credit list/detail
   i18n/              routing, request config, navigation helpers
-  lib/               money.ts, installments.ts (+ tests), ui-store.ts (Zustand)
-  server/            store.ts (DataStore), auth.ts (OTP + session), guard.ts
+  lib/               money.ts, installments.ts, credit.ts (domain: national
+                     code, documents, state machine) — all with tests;
+                     ui-store.ts (Zustand)
+  server/            store.ts (DataStore), auth.ts (OTP + session), guard.ts,
+                     credit.ts (credit service + API role guard)
   test/              Vitest setup
 ```
 
 ## Roadmap
 
-- **Phase 2:** Credit-scoring wizard (multi-step form) + document upload + admin review queue
+- **Phase 2 (done):** Credit application wizard (multi-step form, draft auto-save) + document upload with crop + admin review queue with approve/reject decisions
 - **Phase 3:** Transaction ledger, wallet, BNPL checkout, Zarinpal sandbox + failed-payment recovery
 - **Phase 4:** Customer installments panel — Jalali due dates, late penalties, installment payment
 - **Phase 5:** Merchant + admin panels — settlements, refunds, DataTable with CSV export, reconciliation

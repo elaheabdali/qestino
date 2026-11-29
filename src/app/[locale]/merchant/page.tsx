@@ -1,3 +1,5 @@
+import { PanelOverview } from "@/components/PanelOverview";
+
 export default function MerchantHome() {
-  return null;
+  return <PanelOverview titleKey="Merchant" />;
 }

@@ -1,18 +1,15 @@
 import { getLocale, getTranslations } from "next-intl/server";
-import { PanelHeader } from "@/components/PanelHeader";
-import { PanelShell, StatCard } from "@/components/PanelShell";
-import { PanelSidebar } from "@/components/PanelSidebar";
+import { StatCard } from "@/components/PanelShell";
 import { buildSchedule } from "@/lib/installments";
 import { formatMoney } from "@/lib/money";
-import type { Session } from "@/server/auth";
-import type { Role } from "@/server/store";
 
 /**
- * Shared Phase 1 overview for the three role panels.
+ * Phase 1 overview content for the three role panels.
  * Figures are computed live by the real installment engine from a demo
  * purchase (clearly labelled as demo data) — no invented business metrics.
+ * Rendered by the panel home pages inside PanelLayout.
  */
-export async function PanelOverview({ session, role, titleKey }: { session: Session; role: Role; titleKey: "Dashboard" | "Merchant" | "Admin" }) {
+export async function PanelOverview({ titleKey }: { titleKey: "Dashboard" | "Merchant" | "Admin" }) {
   const t = await getTranslations(titleKey);
   const tp = await getTranslations("Panel");
   const locale = (await getLocale()) as "fa" | "en";
@@ -25,13 +22,10 @@ export async function PanelOverview({ session, role, titleKey }: { session: Sess
   });
 
   return (
-    <PanelShell
-      title={t("title")}
-      subtitle={t("subtitle")}
-      sidebar={<PanelSidebar role={role} />}
-      header={<PanelHeader phone={session.phone} role={session.role} />}
-    >
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div>
+      <h1 className="text-2xl font-bold">{t("title")}</h1>
+      <p className="mt-1 text-sm text-muted">{t("subtitle")}</p>
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard index={0} label={tp("creditLimit")} value={formatMoney(demo.principal, locale)} note={tp("statNote")} />
         <StatCard
           index={1}
@@ -41,6 +35,6 @@ export async function PanelOverview({ session, role, titleKey }: { session: Sess
         />
         <StatCard index={2} label={tp("settled")} value={formatMoney(demo.downPayment, locale)} note={tp("statNote")} />
       </div>
-    </PanelShell>
+    </div>
   );
 }
