@@ -1,4 +1,4 @@
-import { Building2, CalendarClock, ClipboardList, LayoutDashboard, Package, ShieldCheck, Store, Wallet } from "lucide-react";
+import { Building2, CalendarClock, ClipboardList, HandCoins, LayoutDashboard, Package, Scale, ScrollText, ShieldCheck, Store, Wallet } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { Logo } from "./SiteHeader";
@@ -13,10 +13,18 @@ const NAV: Record<Role, { icon: typeof LayoutDashboard; key: string; href: strin
     { icon: Package, key: "orders", href: "/dashboard/orders" },
     { icon: CalendarClock, key: "installments", href: "/dashboard/installments" },
   ],
-  merchant: [{ icon: Building2, key: "overview", href: "/merchant" }],
+  merchant: [
+    { icon: Building2, key: "overview", href: "/merchant" },
+    { icon: Package, key: "merchantOrders", href: "/merchant/orders" },
+    { icon: HandCoins, key: "merchantSettlements", href: "/merchant/settlements" },
+  ],
   admin: [
     { icon: ShieldCheck, key: "overview", href: "/admin" },
     { icon: ClipboardList, key: "creditQueue", href: "/admin/credit" },
+    { icon: Package, key: "adminOrders", href: "/admin/orders" },
+    { icon: HandCoins, key: "adminSettlements", href: "/admin/settlements" },
+    { icon: ScrollText, key: "adminLedger", href: "/admin/ledger" },
+    { icon: Scale, key: "reconciliation", href: "/admin/reconciliation" },
   ],
 };
 

@@ -63,6 +63,33 @@ export interface PaymentIntent {
   updatedAt: string; // ISO timestamp
 }
 
+/* ------------------------------------------------------------------ */
+/* Phase 5: settlements + payout requests                              */
+/* ------------------------------------------------------------------ */
+
+export interface Settlement {
+  id: string;
+  merchantId: string;
+  /** Ledger entry ids flipped pending → settled by this batch. */
+  entryIds: string[];
+  totalAmount: number; // integer Toman
+  createdBy: string; // admin user id
+  createdAt: string; // ISO timestamp
+}
+
+export type PayoutStatus = "pending" | "approved" | "rejected";
+
+export interface PayoutRequest {
+  id: string;
+  merchantId: string;
+  amount: number; // integer Toman
+  status: PayoutStatus;
+  decidedBy?: string; // admin user id
+  decidedAt?: string; // ISO timestamp
+  note?: string;
+  createdAt: string; // ISO timestamp
+}
+
 export interface User {
   id: string;
   phone: string;
@@ -99,12 +126,25 @@ export interface DataStore {
   getMerchant(id: string): Merchant | undefined;
   listProducts(merchantId?: string): Product[];
   getProduct(id: string): Product | undefined;
-  // Ledger (Phase 3) — append-only; entries are never mutated or deleted.
+  // Ledger (Phase 3) — append-only; entries are never deleted and their
+  // amount/account/direction never change. Phase 5 adds ONE controlled
+  // mutation: updateLedgerEntry, used only for the status transitions
+  // pending → settled (settlement) and pending → refunded (refund void),
+  // plus stamping settlementId.
   addLedgerEntry(entry: LedgerEntry): void;
+  updateLedgerEntry(entry: LedgerEntry): void;
   listLedgerEntries(accountId?: string): LedgerEntry[];
   findLedgerByIdempotencyKey(key: string): LedgerEntry | undefined;
+  // Settlements + payouts (Phase 5)
+  saveSettlement(settlement: Settlement): void;
+  getSettlement(id: string): Settlement | undefined;
+  listSettlements(merchantId?: string): Settlement[];
+  savePayoutRequest(request: PayoutRequest): void;
+  getPayoutRequest(id: string): PayoutRequest | undefined;
+  listPayoutRequests(merchantId?: string): PayoutRequest[];
   // Payment intents (Phase 3)
   savePaymentIntent(intent: PaymentIntent): void;
+  listPaymentIntents(): PaymentIntent[];
   getPaymentIntent(id: string): PaymentIntent | undefined;
   getPaymentIntentByAuthority(authority: string): PaymentIntent | undefined;
   findPaymentIntentByIdempotencyKey(key: string): PaymentIntent | undefined;
@@ -148,6 +188,8 @@ class InMemoryStore implements DataStore {
   private creditApplications = new Map<string, CreditApplication>();
   private creditApplicationByUser = new Map<string, string>(); // userId -> application id
   private ledgerEntries: LedgerEntry[] = [];
+  private settlements = new Map<string, Settlement>();
+  private payoutRequests = new Map<string, PayoutRequest>();
   private paymentIntents = new Map<string, PaymentIntent>();
   private paymentIntentByAuthority = new Map<string, string>(); // authority -> intent id
   private orders = new Map<string, Order>();
@@ -196,6 +238,32 @@ class InMemoryStore implements DataStore {
   addLedgerEntry(entry: LedgerEntry): void {
     this.ledgerEntries.push(entry);
   }
+  updateLedgerEntry(entry: LedgerEntry): void {
+    const idx = this.ledgerEntries.findIndex((e) => e.id === entry.id);
+    if (idx >= 0) this.ledgerEntries[idx] = entry;
+  }
+  saveSettlement(settlement: Settlement): void {
+    this.settlements.set(settlement.id, settlement);
+  }
+  getSettlement(id: string): Settlement | undefined {
+    return this.settlements.get(id);
+  }
+  listSettlements(merchantId?: string): Settlement[] {
+    return [...this.settlements.values()]
+      .filter((s) => !merchantId || s.merchantId === merchantId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  savePayoutRequest(request: PayoutRequest): void {
+    this.payoutRequests.set(request.id, request);
+  }
+  getPayoutRequest(id: string): PayoutRequest | undefined {
+    return this.payoutRequests.get(id);
+  }
+  listPayoutRequests(merchantId?: string): PayoutRequest[] {
+    return [...this.payoutRequests.values()]
+      .filter((r) => !merchantId || r.merchantId === merchantId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
   listLedgerEntries(accountId?: string): LedgerEntry[] {
     const all = accountId ? this.ledgerEntries.filter((e) => e.accountId === accountId) : [...this.ledgerEntries];
     return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -206,6 +274,9 @@ class InMemoryStore implements DataStore {
   savePaymentIntent(intent: PaymentIntent): void {
     this.paymentIntents.set(intent.id, intent);
     this.paymentIntentByAuthority.set(intent.authority, intent.id);
+  }
+  listPaymentIntents(): PaymentIntent[] {
+    return [...this.paymentIntents.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   getPaymentIntent(id: string): PaymentIntent | undefined {
     return this.paymentIntents.get(id);

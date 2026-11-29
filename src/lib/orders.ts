@@ -27,7 +27,7 @@ import { assertMoney } from "./money";
  * persisted is the one actually PAID (penaltyPaid on the installment).
  */
 
-export type OrderStatus = "payment_pending" | "active" | "payment_failed" | "cancelled" | "completed";
+export type OrderStatus = "payment_pending" | "active" | "payment_failed" | "cancelled" | "completed" | "refunded";
 export type InstallmentStatus = "unpaid" | "paid" | "overdue";
 
 /** How an installment was settled: a single payment, or an early payoff of the whole order. */

@@ -22,7 +22,7 @@
 
 export type LedgerDirection = "credit" | "debit";
 export type LedgerStatus = "pending" | "settled" | "failed" | "refunded";
-export type LedgerRefType = "wallet_topup" | "order" | "installment" | "penalty" | "refund";
+export type LedgerRefType = "wallet_topup" | "order" | "installment" | "penalty" | "refund" | "payout";
 
 export interface LedgerEntry {
   id: string;
@@ -38,6 +38,13 @@ export interface LedgerEntry {
   /** Unique across the whole ledger — the idempotency guarantee. */
   idempotencyKey: string;
   memo?: string;
+  /**
+   * Phase 5: set when a pending entry is settled as part of a
+   * settlement batch. Together with `status`, this is the ONLY field
+   * that may change after posting — amounts, accounts and directions
+   * are immutable (see settlements.ts for the rationale).
+   */
+  settlementId?: string;
   createdAt: string; // ISO timestamp
 }
 
@@ -51,6 +58,7 @@ export interface LedgerEntryInput {
   refId: string;
   idempotencyKey: string;
   memo?: string;
+  settlementId?: string;
   createdAt: string;
 }
 

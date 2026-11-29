@@ -1,6 +1,6 @@
 # Qestino (قسطینو)
 
-**Buy now, pay in installments.** Qestino is a BNPL (buy-now-pay-later) credit platform for the Iranian market: customers get shopping credit and a transparent installment schedule, merchants sell on credit and receive settlements, and admins review credit applications and reconcile the money. This repository currently contains **Phases 1–4** (foundation + credit applications + ledger/wallet/BNPL checkout + installments panel) — see the roadmap below.
+**Buy now, pay in installments.** Qestino is a BNPL (buy-now-pay-later) credit platform for the Iranian market: customers get shopping credit and a transparent installment schedule, merchants sell on credit and receive settlements, and admins review credit applications and reconcile the money. This repository currently contains **Phases 1–5** (foundation + credit applications + ledger/wallet/BNPL checkout + installments panel + merchant/admin operations) — see the roadmap below.
 
 ## Phase 1 scope
 
@@ -108,6 +108,18 @@ Before any payment this equals the financed total of active orders (a schedule s
 
 **Panel.** `/[locale]/dashboard/installments` shows summary cards (next due, total outstanding, overdue amount + accrued penalty, total paid), a unified list across all active/completed orders with URL-synced filter chips (`all | upcoming | overdue | paid`; the upcoming chip includes due-soon, ≤ 3 days), per-row pay actions, early-payoff quotes per active order, and a payment history built from the installment-repayment and penalty ledger entries. The order detail page shows the same per-installment state, paid date/amount/penalty/method, and a payoff banner while the order is active.
 
+## Phase 5: Merchant + admin operations — settlements, payouts, refunds, reconciliation
+
+**Settlements.** At activation (Phase 3) the merchant share and the platform fee are booked as *pending* credits: obligations, not money, because `deriveBalance` counts settled entries only. An admin settlement batch flips a merchant's pending share entries to `settled` and stamps them with the batch id; the platform fee of the same orders is recognised (settled) at the same moment. That status transition — `pending → settled`, plus the `settlementId` stamp — is the **one mutation the ledger ever allows**, and it exists because settlement does not move money, it *recognises* money that was already booked. Amounts, accounts and directions are immutable: settled money is never edited, only offset by new entries (see refunds). A merchant's **available balance is simply the derived settled balance** of `merchant:<id>` — settled shares minus settled payout debits and refund clawbacks — so there is no separate "available" field to keep in sync.
+
+**Payouts.** A merchant requests a payout against that derived balance; an admin decides it **exactly once** (a second decision is a `409`). Approval posts one settled debit (`payout:<requestId>`) and re-checks the balance at decision time, not just at request time; rejection requires a note, which the merchant sees.
+
+**Refunds — a plain, stated model.** Refunding an active order (admin only, exactly once) credits the customer's wallet with the **down payment plus the amounts of the installments already paid**. Paid late **penalties are NOT refunded** — a penalty was the price of paying late and stays earned; the confirm modal shows this line explicitly before anything executes. Unpaid installments are voided by the order becoming `refunded` (`usedCredit` counts active orders only, so all remaining credit is released at once). The merchant share and platform fee reverse according to their state at refund time: still **pending → voided** (`status → refunded`, the second allowed status transition — the money never counted anywhere); already **settled → clawed back** with a new offsetting settled debit on the same account, because settled history is offset, never rewritten. Every refund posting is keyed `refund:<orderId>:*`.
+
+**Reconciliation.** `/admin/reconciliation` replays the system's own posting rules against the ledger and flags any disagreement — it invents no new rules, so a flag always means the books disagree with the code that wrote them: (a) every verified wallet top-up has settled wallet credit summing exactly to its amount; (b) every active/completed order's activation entries match its split — credit debit = financed total, merchant share = price − commission, fee = commission, share + fee = price; (c) every paid installment has its settled repayment entry, and a settled penalty entry if and only if a penalty was actually paid; (d) no idempotency key appears twice; (e) no wallet/merchant/platform account has a negative derived settled balance (`credit:*` accounts are debt trackers — negative by design, bounded by check (b) — and are excluded on purpose); (f) no verified payment intent is an orphan: each produced the postings its purpose requires. Unit tests prove detection by injecting a duplicated key, an orphan verified intent and a mutated amount into the store.
+
+**DataTable + CSV.** One typed, generic `DataTable` component (client sorting, pagination with selectable page size, row selection with a bulk-action bar, empty state, loading skeleton, optional URL-synced sort/page) powers the admin orders table (with a bulk "settle merchant share for selected orders" action), the merchant orders table and the admin ledger explorer (account-type / ref-type / status / date-range filters). Exports are real data, not display: UTF-8 BOM for Excel, stable English header keys, raw integer Toman, ISO dates plus a Jalali column for orders — `GET /api/admin/export/orders|ledger` for admins, `GET /api/merchant/export/orders` scoped to the merchant's own orders.
+
 ## The installment engine (`src/lib/`)
 
 Money rule: **amounts are always integer Toman — floats are never used for money.**
@@ -155,10 +167,16 @@ src/
   app/
     [locale]/        layout (fonts, dir, providers), landing, login,
                      dashboard/ (+ credit wizard, installments panel),
-                     merchant/, admin/ (+ credit review queue and detail)
+                     merchant/ (+ orders, settlements/payouts),
+                     admin/ (+ credit review queue and detail, orders,
+                     settlements, ledger explorer, reconciliation)
     api/auth/        request-otp, verify-otp, me, logout
     api/credit/      draft (GET/PUT), submit, documents (POST/DELETE)
     api/admin/credit list, detail, decision
+    api/admin/       settlements/settle, payouts (+ decision),
+                     orders/[id]/refund, export/orders|ledger,
+                     reconciliation
+    api/merchant/    payouts (GET/POST), export/orders
     api/wallet       balance + entries (GET), topup (POST)
     api/payments/    callback (gateway return), mock-decision
     api/orders/      list/create, detail, pay-gateway (retry), pay-wallet,
@@ -169,19 +187,28 @@ src/
   components/        header, calculator, login form, panel shells, toggles,
                      credit wizard, document uploader + crop, credit status
                      timeline, admin credit list/detail, wallet, shop grid,
-                     product tiles, checkout, order actions, mock gateway
+                     product tiles, checkout, order actions, mock gateway,
+                     DataTable (generic: sorting, pagination, selection,
+                     bulk actions), admin/merchant orders tables, admin
+                     ledger explorer, settlements views, payout form,
+                     reconciliation view
   i18n/              routing, request config, navigation helpers
   lib/               money.ts, installments.ts, credit.ts (domain: national
                      code, documents, state machine), ledger.ts (derived
                      balances, idempotent posting), orders.ts (order state
-                     machine, credit usage) — all with tests;
+                     machine, credit usage), settlements.ts (merchant
+                     finance + refund breakdown) — all with tests;
                      ui-store.ts (Zustand)
   server/            store.ts (DataStore: + merchants/products, ledger,
-                     payment intents, orders), auth.ts (OTP + session),
+                     payment intents, orders, settlements, payout
+                     requests), auth.ts (OTP + session),
                      guard.ts, credit.ts (credit service + API role guard),
                      installments-service.ts (installments read model:
                      derived rows, summary, payoff quotes, payment
                      history), installment-http.ts (error → HTTP mapping),
+                     settlements.ts (settlement/payout/refund service),
+                     settlement-http.ts, reconciliation.ts (invariant
+                     checker), csv.ts (BOM CSV exports), order-rows.ts,
                      payments/ (provider interface, Zarinpal sandbox,
                      mock provider, payment/order/installment service)
   test/              Vitest setup
@@ -192,6 +219,6 @@ src/
 - **Phase 2 (done):** Credit application wizard (multi-step form, draft auto-save) + document upload with crop + admin review queue with approve/reject decisions
 - **Phase 3 (done):** Transaction ledger (derived balances, idempotent posting), wallet with gateway top-up, BNPL checkout, payment provider abstraction (Zarinpal sandbox + mock gateway) with failed-payment recovery
 - **Phase 4 (done):** Customer installments panel — derived overdue state and live late penalties (never stored), installment payment from wallet/gateway, credit release by definition, early payoff
-- **Phase 5:** Merchant + admin panels — settlements, refunds, DataTable with CSV export, reconciliation
+- **Phase 5 (done):** Merchant + admin operations — settlement batches (the ledger's one allowed status mutation), payout requests decided exactly once, refunds with pending-void / settled-clawback branches and penalties excluded, reusable DataTable with CSV export, and an on-demand reconciliation checker that replays the posting rules and flags tampering
 - **Phase 6:** Merchant subscriptions with pro-rating, WebSocket notifications, AI document extraction
 - **Phase 7:** E2E suite, performance measurement, production deploy, demo polish
