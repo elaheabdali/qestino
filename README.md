@@ -1,6 +1,6 @@
 # Qestino (قسطینو)
 
-**Buy now, pay in installments.** Qestino is a BNPL (buy-now-pay-later) credit platform for the Iranian market: customers get shopping credit and a transparent installment schedule, merchants sell on credit and receive settlements, and admins review credit applications and reconcile the money. This repository currently contains **Phases 1–2** (foundation + credit applications) — see the roadmap below.
+**Buy now, pay in installments.** Qestino is a BNPL (buy-now-pay-later) credit platform for the Iranian market: customers get shopping credit and a transparent installment schedule, merchants sell on credit and receive settlements, and admins review credit applications and reconcile the money. This repository currently contains **Phases 1–3** (foundation + credit applications + ledger/wallet/BNPL checkout) — see the roadmap below.
 
 ## Phase 1 scope
 
@@ -71,6 +71,25 @@ Flow: `POST /api/auth/request-otp` → a 5-digit code is generated, stored **has
 
 **Storage — honest note.** In this phase documents are stored as data URLs inside the in-memory store, so the whole flow is demoable without infrastructure. That is **not** the production design: in Phase 7 uploads move to Vercel Blob and the application row will keep only a storage key — the `CreditDocument` shape and the API contract already anticipate that swap.
 
+## Phase 3: Ledger, wallet & BNPL checkout
+
+**The ledger is the only source of truth for money** (`src/lib/ledger.ts`). Every movement is an append-only `LedgerEntry` on an account (`wallet:<userId>`, `credit:<userId>`, `merchant:<merchantId>`, `platform:fees`) with a direction, a status (`pending | settled | failed | refunded`) and a unique idempotency key. **No balance is ever stored**: a balance is *derived* — `Σ settled credits − Σ settled debits` — so the books can always be reconciled by replaying entries, and a derived balance cannot silently drift from them the way a stored, incrementally-updated number can. Pending entries (e.g. merchant settlements, paid out in Phase 5) are obligations, not money, and never count toward a balance.
+
+**Idempotency is designed in two layers.** (1) A `PaymentIntent` is verified at most once: the callback handler returns the stored result for an already-verified intent and performs no side effects, so a replayed callback — user refresh, gateway retry — posts nothing twice. (2) Every ledger posting uses a deterministic key derived from the domain event (`topup:<intentId>`, `order:<orderId>:credit`, …) and the ledger itself refuses a duplicate key. Either layer alone would be enough; together they make double-posting structurally impossible rather than merely unlikely.
+
+**Payment providers sit behind one interface** (`src/server/payments/`): `requestPayment → {authority, payUrl}`, `verifyPayment → {refId}`. `ZarinpalSandboxProvider` calls the real sandbox API (`sandbox.zarinpal.com/pg/v4/payment/request.json` / `verify.json`); note the unit boundary — the v4 API denominates in Rial, Qestino in Toman, so conversion (×10) happens inside that provider and nowhere else. `MockProvider` serves an in-app simulated gateway page (`/[locale]/pay/[authority]`) where the payer explicitly chooses success or failure, then returns through the *same* callback route (`GET /api/payments/callback?Authority=…&Status=OK|NOK`) a real gateway uses — so failure and recovery paths are exercised identically offline. Enable the real sandbox with:
+
+```bash
+PAYMENT_PROVIDER="zarinpal-sandbox"
+ZARINPAL_MERCHANT_ID=""   # optional; the sandbox test merchant is used otherwise
+```
+
+**Order state machine.** `payment_pending → active` on a verified down payment (gateway) or an atomic wallet debit; `payment_pending → payment_failed` when the gateway *request* itself fails; `→ cancelled` only by explicit action. A payer cancelling at the gateway (callback `Status=NOK`) does **not** move the order — it stays `payment_pending` with a retry CTA.
+
+**Recovery rules (all unit-tested).** Gateway request throws → order `payment_failed`, **zero** ledger entries, **zero** credit consumed; retry creates a *new* intent for the same order (never reuses a dead authority, so a late callback from the old attempt cannot collide). Credit is consumed exactly once, at activation: a settled `credit:<userId>` debit of the financed total, a *pending* merchant credit of `totalPrice − commission`, and a *pending* platform-fees credit of the commission. Available credit is `creditLimit − Σ financed totals of active orders`; pending/failed orders reserve nothing, and a purchase whose financed total exceeds the available credit is blocked in the UI and re-checked on the server.
+
+**Catalog.** Three seeded merchants (electronics, home appliances, fashion; the merchant demo user owns the first) with ten products, browsable at `/[locale]/shop`; checkout at `/[locale]/shop/[productId]` requires an approved credit application and shows a live schedule from the Phase 1 engine before anything is submitted.
+
 ## The installment engine (`src/lib/`)
 
 Money rule: **amounts are always integer Toman — floats are never used for money.**
@@ -122,24 +141,33 @@ src/
     api/auth/        request-otp, verify-otp, me, logout
     api/credit/      draft (GET/PUT), submit, documents (POST/DELETE)
     api/admin/credit list, detail, decision
+    api/wallet       balance + entries (GET), topup (POST)
+    api/payments/    callback (gateway return), mock-decision
+    api/orders/      list/create, detail, pay-gateway (retry), pay-wallet
 
     globals.css      design tokens (light/dark)
   components/        header, calculator, login form, panel shells, toggles,
                      credit wizard, document uploader + crop, credit status
-                     timeline, admin credit list/detail
+                     timeline, admin credit list/detail, wallet, shop grid,
+                     product tiles, checkout, order actions, mock gateway
   i18n/              routing, request config, navigation helpers
   lib/               money.ts, installments.ts, credit.ts (domain: national
-                     code, documents, state machine) — all with tests;
+                     code, documents, state machine), ledger.ts (derived
+                     balances, idempotent posting), orders.ts (order state
+                     machine, credit usage) — all with tests;
                      ui-store.ts (Zustand)
-  server/            store.ts (DataStore), auth.ts (OTP + session), guard.ts,
-                     credit.ts (credit service + API role guard)
+  server/            store.ts (DataStore: + merchants/products, ledger,
+                     payment intents, orders), auth.ts (OTP + session),
+                     guard.ts, credit.ts (credit service + API role guard),
+                     payments/ (provider interface, Zarinpal sandbox,
+                     mock provider, payment/order service)
   test/              Vitest setup
 ```
 
 ## Roadmap
 
 - **Phase 2 (done):** Credit application wizard (multi-step form, draft auto-save) + document upload with crop + admin review queue with approve/reject decisions
-- **Phase 3:** Transaction ledger, wallet, BNPL checkout, Zarinpal sandbox + failed-payment recovery
+- **Phase 3 (done):** Transaction ledger (derived balances, idempotent posting), wallet with gateway top-up, BNPL checkout, payment provider abstraction (Zarinpal sandbox + mock gateway) with failed-payment recovery
 - **Phase 4:** Customer installments panel — Jalali due dates, late penalties, installment payment
 - **Phase 5:** Merchant + admin panels — settlements, refunds, DataTable with CSV export, reconciliation
 - **Phase 6:** Merchant subscriptions with pro-rating, WebSocket notifications, AI document extraction
