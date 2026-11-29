@@ -9,6 +9,7 @@ import { store } from "@/server/store";
 
 const STATUS_STYLES: Record<string, string> = {
   active: "bg-teal text-teal-foreground",
+  completed: "bg-teal text-teal-foreground",
   payment_pending: "bg-accent text-accent-foreground",
   payment_failed: "bg-accent text-accent-foreground",
   cancelled: "bg-surface-muted text-muted",

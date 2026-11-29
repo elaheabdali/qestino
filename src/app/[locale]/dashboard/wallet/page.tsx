@@ -1,6 +1,6 @@
 import { ArrowDownCircle, ArrowUpCircle, CheckCircle2, XCircle } from "lucide-react";
 import { getLocale, getTranslations, setRequestLocale } from "next-intl/server";
-import { CountUp } from "@/components/CountUp";
+import { MoneyCountUp } from "@/components/MoneyCountUp";
 import { WalletClient } from "@/components/WalletClient";
 import { formatDueDate } from "@/lib/installments";
 import { walletAccount } from "@/lib/ledger";
@@ -48,7 +48,7 @@ export default async function WalletPage({
           <section className="rounded-3xl bg-primary p-6 text-primary-foreground">
             <p className="text-sm opacity-80">{t("balance")}</p>
             <p className="mt-2 text-3xl font-extrabold">
-              <CountUp value={balance} format={(n) => formatMoney(n, l)} />
+              <MoneyCountUp value={balance} locale={l} />
             </p>
           </section>
           <WalletClient locale={l} />

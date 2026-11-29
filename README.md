@@ -1,6 +1,6 @@
 # Qestino (قسطینو)
 
-**Buy now, pay in installments.** Qestino is a BNPL (buy-now-pay-later) credit platform for the Iranian market: customers get shopping credit and a transparent installment schedule, merchants sell on credit and receive settlements, and admins review credit applications and reconcile the money. This repository currently contains **Phases 1–3** (foundation + credit applications + ledger/wallet/BNPL checkout) — see the roadmap below.
+**Buy now, pay in installments.** Qestino is a BNPL (buy-now-pay-later) credit platform for the Iranian market: customers get shopping credit and a transparent installment schedule, merchants sell on credit and receive settlements, and admins review credit applications and reconcile the money. This repository currently contains **Phases 1–4** (foundation + credit applications + ledger/wallet/BNPL checkout + installments panel) — see the roadmap below.
 
 ## Phase 1 scope
 
@@ -90,6 +90,24 @@ ZARINPAL_MERCHANT_ID=""   # optional; the sandbox test merchant is used otherwis
 
 **Catalog.** Three seeded merchants (electronics, home appliances, fashion; the merchant demo user owns the first) with ten products, browsable at `/[locale]/shop`; checkout at `/[locale]/shop/[productId]` requires an approved credit application and shows a live schedule from the Phase 1 engine before anything is submitted.
 
+## Phase 4: Installments panel — derived overdue & penalty, credit release, early payoff
+
+**Nothing about lateness is ever stored.** An unpaid installment whose due date has passed *is* overdue — but that is a derived state, computed lazily at read time from `(status, dueDate, today)` by `deriveInstallmentState` in `src/lib/orders.ts`, the same lazy pattern as subscription expiry: there is no nightly sweep flipping rows to `overdue`, and the stored installment status is only ever `unpaid | paid`. The late penalty is likewise **derived, never stored**: every read and every payment computes it fresh with the Phase 1 engine (`latePenalty`, 0.1%/day, capped at the installment amount) as of that moment. The only penalty ever persisted is the one actually paid, recorded on the installment (`penaltyPaid`) at settlement — so the books never contain a penalty nobody paid, and a penalty can never "grow" in two places at once.
+
+**Credit release is a definition, not a step.** Phase 4 redefines the one and only credit-usage formula (`usedCredit` in `src/lib/orders.ts`):
+
+```
+usedCredit = Σ amounts of UNPAID installments across ACTIVE orders
+```
+
+Before any payment this equals the financed total of active orders (a schedule sums exactly to it), so Phase 3 semantics are unchanged. But now paying an installment releases exactly that installment's amount of credit *automatically* — there is no separate release operation to forget or double-run — and completing an order releases all of it. The Phase 3 activation entry on the `credit:<userId>` ledger account remains the historical record of credit granted; repayments post matching `credit` entries (`refType=installment`) as installments settle.
+
+**Settling one installment** (`settleInstallment` in `src/server/payments/service.ts`) posts, atomically in effect: a wallet debit of `amount + penalty` (wallet path only — gateway money never touches the wallet), a settled repayment credit on `credit:<userId>`, and — when a penalty applies — a separate settled credit on `platform:fees` with `refType=penalty`, so penalty income is always distinguishable from installment principal. Double payment is impossible by construction: the wallet path rejects an already-paid installment with `409`, the gateway path returns an idempotent no-op (and a verified intent is never re-applied by the shared callback), and every posting carries a deterministic idempotency key the ledger itself refuses to duplicate. An insufficient wallet balance is checked *before* any posting, so a rejected payment writes nothing.
+
+**Early payoff — a deliberately simple model.** The payoff total is `Σ unpaid installment amounts + penalties accrued on overdue installments only`. Future installments carry **no extra charge**, and there is **no fee rebate** for paying early: the service fee was earned when the purchase was financed, and un-earning it would require a pro-rating rule the business has not defined. The model is one line of arithmetic (`payoffTotal` in `src/lib/orders.ts`), is stated to the customer before they pay, and can be replaced by a rebate policy later without touching settlement code. Wallet payoff is a *single* aggregate wallet debit (`payoff:<orderId>:wallet`) plus the normal per-installment settlement entries; gateway payoff is a single `order_payoff` intent settled by the same callback. When the last installment of an order settles — singly or via payoff — the order becomes `completed`.
+
+**Panel.** `/[locale]/dashboard/installments` shows summary cards (next due, total outstanding, overdue amount + accrued penalty, total paid), a unified list across all active/completed orders with URL-synced filter chips (`all | upcoming | overdue | paid`; the upcoming chip includes due-soon, ≤ 3 days), per-row pay actions, early-payoff quotes per active order, and a payment history built from the installment-repayment and penalty ledger entries. The order detail page shows the same per-installment state, paid date/amount/penalty/method, and a payoff banner while the order is active.
+
 ## The installment engine (`src/lib/`)
 
 Money rule: **amounts are always integer Toman — floats are never used for money.**
@@ -136,14 +154,16 @@ messages/            fa.json / en.json (next-intl catalogues)
 src/
   app/
     [locale]/        layout (fonts, dir, providers), landing, login,
-                     dashboard/ (+ credit wizard), merchant/,
-                     admin/ (+ credit review queue and detail)
+                     dashboard/ (+ credit wizard, installments panel),
+                     merchant/, admin/ (+ credit review queue and detail)
     api/auth/        request-otp, verify-otp, me, logout
     api/credit/      draft (GET/PUT), submit, documents (POST/DELETE)
     api/admin/credit list, detail, decision
     api/wallet       balance + entries (GET), topup (POST)
     api/payments/    callback (gateway return), mock-decision
-    api/orders/      list/create, detail, pay-gateway (retry), pay-wallet
+    api/orders/      list/create, detail, pay-gateway (retry), pay-wallet,
+                     payoff (early settlement)
+    api/installments/ [orderId]/[index]/pay (wallet | gateway)
 
     globals.css      design tokens (light/dark)
   components/        header, calculator, login form, panel shells, toggles,
@@ -159,8 +179,11 @@ src/
   server/            store.ts (DataStore: + merchants/products, ledger,
                      payment intents, orders), auth.ts (OTP + session),
                      guard.ts, credit.ts (credit service + API role guard),
+                     installments-service.ts (installments read model:
+                     derived rows, summary, payoff quotes, payment
+                     history), installment-http.ts (error → HTTP mapping),
                      payments/ (provider interface, Zarinpal sandbox,
-                     mock provider, payment/order service)
+                     mock provider, payment/order/installment service)
   test/              Vitest setup
 ```
 
@@ -168,7 +191,7 @@ src/
 
 - **Phase 2 (done):** Credit application wizard (multi-step form, draft auto-save) + document upload with crop + admin review queue with approve/reject decisions
 - **Phase 3 (done):** Transaction ledger (derived balances, idempotent posting), wallet with gateway top-up, BNPL checkout, payment provider abstraction (Zarinpal sandbox + mock gateway) with failed-payment recovery
-- **Phase 4:** Customer installments panel — Jalali due dates, late penalties, installment payment
+- **Phase 4 (done):** Customer installments panel — derived overdue state and live late penalties (never stored), installment payment from wallet/gateway, credit release by definition, early payoff
 - **Phase 5:** Merchant + admin panels — settlements, refunds, DataTable with CSV export, reconciliation
 - **Phase 6:** Merchant subscriptions with pro-rating, WebSocket notifications, AI document extraction
 - **Phase 7:** E2E suite, performance measurement, production deploy, demo polish

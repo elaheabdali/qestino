@@ -10,7 +10,17 @@ import {
   type LedgerEntry,
 } from "@/lib/ledger";
 import { assertMoney } from "@/lib/money";
-import { availableCredit, commissionSplit, orderFinancedTotal, usedCredit, type Order } from "@/lib/orders";
+import {
+  availableCredit,
+  commissionSplit,
+  installmentPenalty,
+  isFullyPaid,
+  orderFinancedTotal,
+  payoffTotal,
+  usedCredit,
+  type Order,
+  type OrderInstallment,
+} from "@/lib/orders";
 import { store, type PaymentIntent } from "@/server/store";
 import { getPaymentProvider } from "./index";
 import { PaymentError } from "./provider";
@@ -86,6 +96,7 @@ function newIntent(input: {
   amount: number;
   locale: string;
   idempotencyKey: string;
+  installmentIndex?: number;
 }): PaymentIntent {
   const ts = nowIso();
   return {
@@ -216,6 +227,21 @@ export async function handlePaymentCallback(authority: string, status: string): 
   } else if (intent.purpose === "order_downpayment") {
     const order = store.getOrder(intent.refId);
     if (order && order.status !== "active") activateOrder(order);
+  } else if (intent.purpose === "installment_payment") {
+    // Settle exactly this installment. If it was already paid through
+    // another path while the payer was at the gateway, settleInstallment
+    // is a no-op — combined with the verified-intent short-circuit
+    // above and the ledger's idempotency keys, the payment applies once.
+    const order = store.getOrder(intent.refId);
+    const inst = order?.schedule.find((i) => i.index === intent.installmentIndex);
+    if (order && inst) {
+      settleInstallment(order, inst, { method: "gateway", asOf: new Date(), walletDebit: false });
+    }
+  } else if (intent.purpose === "order_payoff") {
+    const order = store.getOrder(intent.refId);
+    if (order && order.status === "active") {
+      applyPayoffSettlement(order, new Date());
+    }
   }
 
   return { kind: "verified", intent, alreadyVerified: false };
@@ -442,6 +468,232 @@ export async function retryOrderGatewayPayment(input: {
     store.saveOrder(order);
     throw error;
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Phase 4: installment payments + early payoff                        */
+/* ------------------------------------------------------------------ */
+
+export type InstallmentErrorCode =
+  | "order_not_found"
+  | "installment_not_found"
+  | "already_paid"
+  | "already_completed"
+  | "order_not_active"
+  | "insufficient_wallet";
+
+export class InstallmentError extends Error {
+  readonly code: InstallmentErrorCode;
+  constructor(code: InstallmentErrorCode) {
+    super(code);
+    this.name = "InstallmentError";
+    this.code = code;
+  }
+}
+
+function findOrderAndInstallment(orderId: string, userId: string, index: number): { order: Order; inst: OrderInstallment } {
+  const order = store.getOrder(orderId);
+  if (!order || order.userId !== userId) throw new InstallmentError("order_not_found");
+  const inst = order.schedule.find((i) => i.index === index);
+  if (!inst) throw new InstallmentError("installment_not_found");
+  return { order, inst };
+}
+
+/**
+ * Settle one installment — the single place installment money moves.
+ *
+ * The penalty is DERIVED at this moment via the engine (installmentPenalty
+ * as of `asOf`); it is never read from a stored, growing field. Only the
+ * penalty actually paid is persisted (inst.penaltyPaid).
+ *
+ * Postings (all settled, all with deterministic idempotency keys):
+ *  - wallet:<userId>  debit  amount + penalty   (only when walletDebit —
+ *    the wallet path; gateway money never touches the wallet)
+ *  - credit:<userId>  credit amount             refType=installment —
+ *    the repayment; usedCredit is derived from unpaid installments, so
+ *    marking the installment paid is what releases the credit
+ *  - platform:fees    credit penalty            refType=penalty (if > 0)
+ *
+ * Idempotent: an already-paid installment is a no-op, and every posting
+ * key is refused by the ledger on replay.
+ */
+export function settleInstallment(
+  order: Order,
+  inst: OrderInstallment,
+  input: { method: "wallet" | "gateway" | "payoff"; asOf: Date; walletDebit: boolean },
+): { applied: boolean; penalty: number; total: number } {
+  if (inst.status === "paid") {
+    return { applied: false, penalty: inst.penaltyPaid ?? 0, total: inst.paidAmount ?? inst.amount };
+  }
+  const penalty = installmentPenalty(inst, input.asOf);
+  const total = inst.amount + penalty;
+
+  if (input.walletDebit) {
+    postToLedger({
+      accountId: walletAccount(order.userId),
+      direction: "debit",
+      amount: total,
+      status: "settled",
+      refType: "installment",
+      refId: order.id,
+      idempotencyKey: `inst:${order.id}:${inst.index}:wallet`,
+      memo: "Installment payment from wallet",
+    });
+  }
+  postToLedger({
+    accountId: creditAccount(order.userId),
+    direction: "credit",
+    amount: inst.amount,
+    status: "settled",
+    refType: "installment",
+    refId: order.id,
+    idempotencyKey: `inst:${order.id}:${inst.index}:repayment`,
+    memo: "Installment repayment",
+  });
+  if (penalty > 0) {
+    postToLedger({
+      accountId: PLATFORM_FEES_ACCOUNT,
+      direction: "credit",
+      amount: penalty,
+      status: "settled",
+      refType: "penalty",
+      refId: order.id,
+      idempotencyKey: `inst:${order.id}:${inst.index}:penalty`,
+      memo: "Late penalty",
+    });
+  }
+
+  inst.status = "paid";
+  inst.paidAt = input.asOf.toISOString();
+  inst.paidAmount = total;
+  inst.penaltyPaid = penalty;
+  inst.paidMethod = input.method;
+  if (isFullyPaid(order)) order.status = "completed";
+  order.updatedAt = nowIso();
+  store.saveOrder(order);
+  return { applied: true, penalty, total };
+}
+
+/** Pay one installment from the wallet. Double payment → already_paid (409 at the route). */
+export function payInstallmentFromWallet(input: {
+  orderId: string;
+  userId: string;
+  index: number;
+  asOf?: Date;
+}): { order: Order; penalty: number; total: number } {
+  const { order, inst } = findOrderAndInstallment(input.orderId, input.userId, input.index);
+  if (inst.status === "paid") throw new InstallmentError("already_paid");
+  if (order.status !== "active") throw new InstallmentError("order_not_active");
+  const asOf = input.asOf ?? new Date();
+  const total = inst.amount + installmentPenalty(inst, asOf);
+  // Balance is checked BEFORE any posting: a rejected payment writes nothing.
+  if (getWalletBalance(input.userId) < total) throw new InstallmentError("insufficient_wallet");
+  const result = settleInstallment(order, inst, { method: "wallet", asOf, walletDebit: true });
+  return { order, penalty: result.penalty, total: result.total };
+}
+
+/**
+ * Start a gateway payment for one installment. If the installment is
+ * already paid (e.g. settled from the wallet while an earlier gateway
+ * tab was open), this is an idempotent no-op instead of a new intent.
+ */
+export async function initiateInstallmentGatewayPayment(input: {
+  orderId: string;
+  userId: string;
+  index: number;
+  locale: string;
+  callbackUrl: string;
+  asOf?: Date;
+}): Promise<{ kind: "redirect"; payUrl: string; intent: PaymentIntent } | { kind: "already_paid" }> {
+  const { order, inst } = findOrderAndInstallment(input.orderId, input.userId, input.index);
+  if (inst.status === "paid") return { kind: "already_paid" };
+  if (order.status !== "active") throw new InstallmentError("order_not_active");
+  const asOf = input.asOf ?? new Date();
+  const amount = inst.amount + installmentPenalty(inst, asOf);
+  const intent = newIntent({
+    userId: input.userId,
+    purpose: "installment_payment",
+    refId: order.id,
+    amount,
+    locale: input.locale,
+    idempotencyKey: `inst-intent:${order.id}:${inst.index}:${randomUUID()}`,
+    installmentIndex: inst.index,
+  });
+  store.savePaymentIntent(intent);
+  const { payUrl } = await requestGatewayPayment(intent, input.callbackUrl, `Qestino installment ${inst.index} for order ${order.id}`);
+  return { kind: "redirect", payUrl, intent };
+}
+
+/**
+ * Settle every unpaid installment of an order (early payoff).
+ * Penalties are derived per installment as of `asOf` — only overdue
+ * installments carry one; future installments get no extra charge and
+ * no fee rebate (see payoffTotal in lib/orders).
+ */
+export function applyPayoffSettlement(order: Order, asOf: Date): { total: number; penaltyTotal: number } {
+  let total = 0;
+  let penaltyTotal = 0;
+  for (const inst of order.schedule) {
+    if (inst.status === "paid") continue;
+    const result = settleInstallment(order, inst, { method: "payoff", asOf, walletDebit: false });
+    total += result.total;
+    penaltyTotal += result.penalty;
+  }
+  return { total, penaltyTotal };
+}
+
+/** Pay off a whole order early from the wallet: ONE aggregate wallet debit + per-installment settlement. */
+export function payoffOrderFromWallet(input: {
+  orderId: string;
+  userId: string;
+  asOf?: Date;
+}): { order: Order; total: number; penaltyTotal: number } {
+  const order = store.getOrder(input.orderId);
+  if (!order || order.userId !== input.userId) throw new InstallmentError("order_not_found");
+  if (order.status === "completed") throw new InstallmentError("already_completed");
+  if (order.status !== "active") throw new InstallmentError("order_not_active");
+  const asOf = input.asOf ?? new Date();
+  const total = payoffTotal(order, asOf);
+  if (getWalletBalance(input.userId) < total) throw new InstallmentError("insufficient_wallet");
+  postToLedger({
+    accountId: walletAccount(input.userId),
+    direction: "debit",
+    amount: total,
+    status: "settled",
+    refType: "installment",
+    refId: order.id,
+    idempotencyKey: `payoff:${order.id}:wallet`,
+    memo: "Early payoff from wallet",
+  });
+  const { penaltyTotal } = applyPayoffSettlement(order, asOf);
+  return { order, total, penaltyTotal };
+}
+
+/** Start a gateway payment for a full early payoff (single intent for the payoff total). */
+export async function initiateOrderPayoffGateway(input: {
+  orderId: string;
+  userId: string;
+  locale: string;
+  callbackUrl: string;
+  asOf?: Date;
+}): Promise<{ payUrl: string; intent: PaymentIntent; total: number }> {
+  const order = store.getOrder(input.orderId);
+  if (!order || order.userId !== input.userId) throw new InstallmentError("order_not_found");
+  if (order.status === "completed") throw new InstallmentError("already_completed");
+  if (order.status !== "active") throw new InstallmentError("order_not_active");
+  const asOf = input.asOf ?? new Date();
+  const total = payoffTotal(order, asOf);
+  const intent = newIntent({
+    userId: input.userId,
+    purpose: "order_payoff",
+    refId: order.id,
+    amount: total,
+    locale: input.locale,
+    idempotencyKey: `payoff-intent:${order.id}:${randomUUID()}`,
+  });
+  store.savePaymentIntent(intent);
+  const { payUrl } = await requestGatewayPayment(intent, input.callbackUrl, `Qestino early payoff for order ${order.id}`);
+  return { payUrl, intent, total };
 }
 
 /** Pay a pending/failed order's down payment from the wallet instead. */

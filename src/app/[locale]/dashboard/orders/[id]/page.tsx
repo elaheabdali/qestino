@@ -1,12 +1,15 @@
-import { CheckCircle2, XCircle } from "lucide-react";
+import { BadgeCheck, CheckCircle2, XCircle } from "lucide-react";
 import { getLocale, getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
+import { InstallmentPayActions } from "@/components/InstallmentPayActions";
 import { OrderActions } from "@/components/OrderActions";
+import { PayoffActions } from "@/components/PayoffActions";
 import { ProductTile } from "@/components/ProductTile";
 import { formatDueDate } from "@/lib/installments";
 import { formatMoney } from "@/lib/money";
-import { orderFinancedTotal } from "@/lib/orders";
+import { deriveInstallmentState, installmentPenalty, orderFinancedTotal } from "@/lib/orders";
 import { getSession } from "@/server/auth";
+import { getPayoffQuote } from "@/server/installments-service";
 import { store } from "@/server/store";
 
 export default async function OrderDetailPage({
@@ -20,6 +23,7 @@ export default async function OrderDetailPage({
   setRequestLocale(locale);
   const l = (await getLocale()) as "fa" | "en";
   const t = await getTranslations("Orders");
+  const ti = await getTranslations("Installments");
   const { payment } = await searchParams;
   const session = await getSession();
   const order = store.getOrder(id);
@@ -27,6 +31,8 @@ export default async function OrderDetailPage({
   const product = store.getProduct(order.productId);
   const merchant = store.getMerchant(order.merchantId);
   const needsPayment = order.status === "payment_pending" || order.status === "payment_failed";
+  const now = new Date();
+  const payoffQuote = getPayoffQuote(order, now);
 
   return (
     <div>
@@ -80,24 +86,84 @@ export default async function OrderDetailPage({
             </dl>
             {needsPayment && <OrderActions orderId={order.id} />}
           </section>
+
+          {order.status === "completed" && (
+            <p className="flex items-center gap-2 rounded-3xl border border-border bg-surface p-5 text-sm font-semibold">
+              <BadgeCheck className="h-5 w-5 shrink-0 text-teal" />
+              {t("completedNote")}
+            </p>
+          )}
+
+          {payoffQuote && (
+            <section className="rounded-3xl border border-border bg-surface p-5">
+              <h2 className="font-bold">{t("payoffBannerTitle")}</h2>
+              <p className="mt-1 text-sm text-muted">{t("payoffBannerDesc")}</p>
+              {payoffQuote.penaltyTotal > 0 && (
+                <p className="mt-2 text-sm font-semibold text-accent">
+                  {ti("penalty")}: {formatMoney(payoffQuote.penaltyTotal, l)}
+                </p>
+              )}
+              <div className="mt-3">
+                <PayoffActions orderId={order.id} amountLabel={formatMoney(payoffQuote.total, l)} />
+              </div>
+            </section>
+          )}
         </div>
 
         <section className="h-fit rounded-3xl border border-border bg-surface p-5">
           <h2 className="font-bold">{t("scheduleTitle")}</h2>
           <ul className="mt-3 divide-y divide-border">
-            {order.schedule.map((inst) => (
-              <li key={inst.index} className="flex items-center justify-between py-2.5 text-sm">
-                <span className="text-muted">
-                  {t("installment", { index: inst.index })} · {t("dueDate")}: {formatDueDate(new Date(inst.dueDate), l)}
-                </span>
-                <span className="flex items-center gap-2">
-                  <span className="font-semibold">{formatMoney(inst.amount, l)}</span>
-                  <span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs font-semibold text-muted">
-                    {t(inst.status)}
-                  </span>
-                </span>
-              </li>
-            ))}
+            {order.schedule.map((inst) => {
+              const state = deriveInstallmentState(inst, now);
+              const penalty = installmentPenalty(inst, now);
+              return (
+                <li key={inst.index} className="py-3 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted">
+                      {t("installment", { index: inst.index })} · {t("dueDate")}: {formatDueDate(new Date(inst.dueDate), l)}
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <span className="font-semibold">
+                        {formatMoney(inst.status === "paid" ? (inst.paidAmount ?? inst.amount) : inst.amount, l)}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          state === "paid"
+                            ? "bg-teal text-teal-foreground"
+                            : state === "overdue" || state === "due_soon"
+                              ? "bg-accent text-accent-foreground"
+                              : "bg-surface-muted text-muted"
+                        }`}
+                      >
+                        {ti(`state.${state}`)}
+                      </span>
+                    </span>
+                  </div>
+                  {inst.status === "paid" ? (
+                    <p className="mt-1 text-xs text-muted">
+                      {t("paidOn")}: {inst.paidAt ? formatDueDate(new Date(inst.paidAt), l) : "—"}
+                      {inst.paidMethod ? ` · ${t(`method.${inst.paidMethod}`)}` : ""}
+                      {(inst.penaltyPaid ?? 0) > 0 &&
+                        ` · ${t("penaltyPaidLabel")}: ${formatMoney(inst.penaltyPaid ?? 0, l)}`}
+                    </p>
+                  ) : (
+                    order.status === "active" && (
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        {penalty > 0 ? (
+                          <span className="text-xs font-semibold text-accent">
+                            {ti("penalty")}: {formatMoney(penalty, l)} → {ti("totalDue")}:{" "}
+                            {formatMoney(inst.amount + penalty, l)}
+                          </span>
+                        ) : (
+                          <span />
+                        )}
+                        <InstallmentPayActions orderId={order.id} index={inst.index} />
+                      </div>
+                    )
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       </div>

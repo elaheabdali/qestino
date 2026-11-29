@@ -1,4 +1,4 @@
-import { Building2, ClipboardList, LayoutDashboard, Package, ShieldCheck, Store, Wallet } from "lucide-react";
+import { Building2, CalendarClock, ClipboardList, LayoutDashboard, Package, ShieldCheck, Store, Wallet } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { Logo } from "./SiteHeader";
@@ -11,6 +11,7 @@ const NAV: Record<Role, { icon: typeof LayoutDashboard; key: string; href: strin
     { icon: Wallet, key: "wallet", href: "/dashboard/wallet" },
     { icon: Store, key: "shop", href: "/shop" },
     { icon: Package, key: "orders", href: "/dashboard/orders" },
+    { icon: CalendarClock, key: "installments", href: "/dashboard/installments" },
   ],
   merchant: [{ icon: Building2, key: "overview", href: "/merchant" }],
   admin: [

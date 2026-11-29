@@ -38,7 +38,7 @@ export interface Product {
   active: boolean;
 }
 
-export type PaymentPurpose = "wallet_topup" | "order_downpayment";
+export type PaymentPurpose = "wallet_topup" | "order_downpayment" | "installment_payment" | "order_payoff";
 export type PaymentIntentStatus = "initiated" | "verified" | "failed" | "cancelled";
 
 export interface PaymentIntent {
@@ -47,8 +47,10 @@ export interface PaymentIntent {
   authority: string;
   userId: string;
   purpose: PaymentPurpose;
-  /** wallet_topup: the intent id itself; order_downpayment: the order id. */
+  /** wallet_topup: the intent id itself; all order purposes: the order id. */
   refId: string;
+  /** installment_payment only: which installment of the order this intent pays. */
+  installmentIndex?: number;
   amount: number; // integer Toman
   status: PaymentIntentStatus;
   idempotencyKey: string;

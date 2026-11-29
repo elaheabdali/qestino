@@ -97,7 +97,8 @@
     "creditQueue": "صف بررسی اعتبار",
     "wallet": "کیف پول",
     "orders": "سفارش‌های من",
-    "shop": "فروشگاه"
+    "shop": "فروشگاه",
+    "installments": "اقساط من"
   },
   "Credit": {
     "pageTitle": "درخواست اعتبار",
@@ -225,7 +226,8 @@
       "wallet_topup": "شارژ کیف پول",
       "order": "سفارش",
       "installment": "قسط",
-      "refund": "بازگشت وجه"
+      "refund": "بازگشت وجه",
+      "penalty": "جریمه دیرکرد"
     },
     "status": {
       "settled": "تسویه‌شده",
@@ -280,7 +282,8 @@
       "payment_pending": "در انتظار پیش‌پرداخت",
       "active": "فعال",
       "payment_failed": "پرداخت ناموفق",
-      "cancelled": "لغوشده"
+      "cancelled": "لغوشده",
+      "completed": "تکمیل‌شده"
     },
     "scheduleTitle": "برنامه اقساط",
     "installment": "قسط {index}",
@@ -298,7 +301,19 @@
     "overdue": "معوق",
     "nextDue": "سررسید بعدی",
     "perInstallment": "مبلغ هر قسط",
-    "totalPrice": "مبلغ کل"
+    "totalPrice": "مبلغ کل",
+    "paidOn": "پرداخت در",
+    "penaltyPaidLabel": "جریمه پرداختی",
+    "payNow": "پرداخت",
+    "method": {
+      "wallet": "کیف پول",
+      "gateway": "درگاه",
+      "payoff": "تسویه زودهنگام"
+    },
+    "payoffBannerTitle": "تسویه زودهنگام این سفارش",
+    "payoffBannerDesc": "همه اقساط باقی‌مانده را یکجا پرداخت کن. جریمه‌های معوق تا امروز حساب شده‌اند؛ اقساط آینده هیچ هزینه اضافه‌ای ندارند.",
+    "payoffCta": "تسویه {amount}",
+    "completedNote": "این سفارش کامل پرداخت شده است — اعتبارت آزاد شد."
   },
   "Pay": {
     "title": "درگاه پرداخت شبیه‌سازی‌شده",
@@ -308,5 +323,60 @@
     "paySuccess": "پرداخت موفق",
     "payFail": "پرداخت ناموفق",
     "notFound": "این لینک پرداخت نامعتبر است یا منقضی شده."
+  },
+  "Installments": {
+    "title": "اقساط من",
+    "subtitle": "سررسیدها، جریمه‌ها و پرداخت‌ها را در همه سفارش‌هایت دنبال کن.",
+    "nextDue": "قسط بعدی",
+    "nextDueIn": "{days} روز مانده",
+    "nextDueToday": "سررسید امروز است",
+    "nextDueOverdue": "{days} روز معوق",
+    "noUpcoming": "قسط پیش‌رویی نداری",
+    "totalOutstanding": "مجموع بدهی باقی‌مانده",
+    "overdueAmount": "مبلغ معوق",
+    "overduePenalty": "جریمه انباشته",
+    "totalPaid": "مجموع پرداخت‌شده تا امروز",
+    "filter": {
+      "all": "همه",
+      "upcoming": "پیش‌رو",
+      "overdue": "معوق",
+      "paid": "پرداخت‌شده"
+    },
+    "state": {
+      "paid": "پرداخت‌شده",
+      "overdue": "معوق",
+      "due_soon": "نزدیک سررسید",
+      "upcoming": "پیش‌رو"
+    },
+    "installmentOf": "قسط {index} از {total}",
+    "dueDate": "سررسید",
+    "amount": "مبلغ",
+    "penalty": "جریمه",
+    "totalDue": "قابل پرداخت",
+    "pay": "پرداخت",
+    "payWallet": "پرداخت از کیف پول",
+    "payGateway": "پرداخت با درگاه",
+    "empty": "هنوز قسطی نداری.",
+    "emptyCta": "مشاهده فروشگاه",
+    "filteredEmpty": "قسطی با این فیلتر نیست.",
+    "paymentSuccess": "پرداخت موفق بود — قسط تسویه شد و اعتبارت آزاد شد.",
+    "paymentFailed": "پرداخت کامل نشد؛ مبلغی کم نشد.",
+    "insufficientWallet": "موجودی کیف پولت برای این پرداخت کافی نیست.",
+    "alreadyPaid": "این قسط قبلاً پرداخت شده است.",
+    "payFailed": "پرداخت ناموفق بود؛ دوباره تلاش کن.",
+    "payoffTitle": "تسویه زودهنگام",
+    "payoffDesc": "تسویه کامل یک سفارش: همه اقساط باقی‌مانده به‌همراه جریمه اقساط معوق. اقساط آینده هیچ هزینه اضافه‌ای ندارند.",
+    "payoffCta": "تسویه {amount}",
+    "historyTitle": "تاریخچه پرداخت‌ها",
+    "historyEmpty": "هنوز پرداخت قسطی نداری.",
+    "history": {
+      "installment": "پرداخت قسط",
+      "penalty": "جریمه دیرکرد"
+    },
+    "method": {
+      "wallet": "کیف پول",
+      "gateway": "درگاه",
+      "payoff": "تسویه زودهنگام"
+    }
   }
 }

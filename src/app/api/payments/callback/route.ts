@@ -25,7 +25,9 @@ export async function GET(req: Request) {
     const target =
       intent.purpose === "wallet_topup"
         ? `/${intent.locale}/dashboard/wallet?payment=${flag}`
-        : `/${intent.locale}/dashboard/orders/${intent.refId}?payment=${flag}`;
+        : intent.purpose === "installment_payment"
+          ? `/${intent.locale}/dashboard/installments?payment=${flag}`
+          : `/${intent.locale}/dashboard/orders/${intent.refId}?payment=${flag}`;
     return NextResponse.redirect(`${origin}${target}`);
   } catch (error) {
     if (error instanceof PaymentError && error.code === "unknown_authority") {

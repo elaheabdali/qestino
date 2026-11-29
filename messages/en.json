@@ -97,7 +97,8 @@
     "creditQueue": "Credit review queue",
     "wallet": "Wallet",
     "orders": "My orders",
-    "shop": "Shop"
+    "shop": "Shop",
+    "installments": "My installments"
   },
   "Credit": {
     "pageTitle": "Credit application",
@@ -225,7 +226,8 @@
       "wallet_topup": "Wallet top-up",
       "order": "Order",
       "installment": "Installment",
-      "refund": "Refund"
+      "refund": "Refund",
+      "penalty": "Late penalty"
     },
     "status": {
       "settled": "Settled",
@@ -280,7 +282,8 @@
       "payment_pending": "Awaiting down payment",
       "active": "Active",
       "payment_failed": "Payment failed",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "completed": "Completed"
     },
     "scheduleTitle": "Installment schedule",
     "installment": "Installment {index}",
@@ -298,7 +301,19 @@
     "overdue": "Overdue",
     "nextDue": "Next due",
     "perInstallment": "Per installment",
-    "totalPrice": "Total price"
+    "totalPrice": "Total price",
+    "paidOn": "Paid on",
+    "penaltyPaidLabel": "Penalty paid",
+    "payNow": "Pay",
+    "method": {
+      "wallet": "Wallet",
+      "gateway": "Gateway",
+      "payoff": "Early payoff"
+    },
+    "payoffBannerTitle": "Settle this order early",
+    "payoffBannerDesc": "Pay all remaining installments at once. Overdue penalties accrued so far are included; future installments carry no extra charge.",
+    "payoffCta": "Pay off {amount}",
+    "completedNote": "This order is fully paid — your credit has been released."
   },
   "Pay": {
     "title": "Simulated payment gateway",
@@ -308,5 +323,60 @@
     "paySuccess": "Pay successfully",
     "payFail": "Fail payment",
     "notFound": "This payment link is invalid or has expired."
+  },
+  "Installments": {
+    "title": "My installments",
+    "subtitle": "Track due dates, penalties and payments across all your orders.",
+    "nextDue": "Next due installment",
+    "nextDueIn": "due in {days} days",
+    "nextDueToday": "due today",
+    "nextDueOverdue": "{days} days overdue",
+    "noUpcoming": "No upcoming installments",
+    "totalOutstanding": "Total outstanding",
+    "overdueAmount": "Overdue amount",
+    "overduePenalty": "Accrued penalty",
+    "totalPaid": "Total paid so far",
+    "filter": {
+      "all": "All",
+      "upcoming": "Upcoming",
+      "overdue": "Overdue",
+      "paid": "Paid"
+    },
+    "state": {
+      "paid": "Paid",
+      "overdue": "Overdue",
+      "due_soon": "Due soon",
+      "upcoming": "Upcoming"
+    },
+    "installmentOf": "Installment {index} of {total}",
+    "dueDate": "Due date",
+    "amount": "Amount",
+    "penalty": "Penalty",
+    "totalDue": "Total due",
+    "pay": "Pay",
+    "payWallet": "Pay from wallet",
+    "payGateway": "Pay via gateway",
+    "empty": "You have no installments yet.",
+    "emptyCta": "Browse the shop",
+    "filteredEmpty": "No installments with this filter.",
+    "paymentSuccess": "Payment successful — the installment is settled and your credit was released.",
+    "paymentFailed": "Payment did not complete; nothing was charged.",
+    "insufficientWallet": "Your wallet balance does not cover this payment.",
+    "alreadyPaid": "This installment is already paid.",
+    "payFailed": "Payment failed; please try again.",
+    "payoffTitle": "Early payoff",
+    "payoffDesc": "Settle an order in full: all remaining installments plus penalties accrued on overdue ones. Future installments carry no extra charge.",
+    "payoffCta": "Pay off {amount}",
+    "historyTitle": "Payment history",
+    "historyEmpty": "No installment payments yet.",
+    "history": {
+      "installment": "Installment payment",
+      "penalty": "Late penalty"
+    },
+    "method": {
+      "wallet": "Wallet",
+      "gateway": "Gateway",
+      "payoff": "Early payoff"
+    }
   }
 }
