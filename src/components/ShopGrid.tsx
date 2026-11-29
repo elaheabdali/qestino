@@ -2,7 +2,7 @@
 
 import { motion } from "motion/react";
 import { useLocale, useTranslations } from "next-intl";
-import { ProductTile } from "@/components/ProductTile";
+import { ProductImage } from "@/components/ProductImage";
 import { Link } from "@/i18n/navigation";
 import { formatMoney } from "@/lib/money";
 import type { Merchant, Product } from "@/server/store";
@@ -30,9 +30,9 @@ export function ShopGrid({ data }: { data: { merchant: Merchant; products: Produ
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: "-40px" }}
                 transition={{ delay: i * 0.05 }}
-                className="rounded-3xl border border-border bg-surface p-3"
+                className="group rounded-3xl border border-border bg-surface p-3"
               >
-                <ProductTile icon={product.icon} seed={product.id} />
+                <ProductImage product={product} alt={locale === "fa" ? product.nameFa : product.nameEn} variant="card" />
                 <h3 className="mt-3 px-1 font-semibold">{locale === "fa" ? product.nameFa : product.nameEn}</h3>
                 <p className="mt-1 px-1 font-bold text-teal">{formatMoney(product.price, locale)}</p>
                 <Link

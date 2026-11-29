@@ -7,12 +7,16 @@ import { formatDueDate } from "@/lib/installments";
 import { formatMoney } from "@/lib/money";
 import type { InstallmentState } from "@/lib/orders";
 import { InstallmentPayActions } from "./InstallmentPayActions";
+import { ProductImage } from "./ProductImage";
 
 export interface InstallmentRowData {
   orderId: string;
   index: number;
   ofTotal: number;
   productName: string;
+  productIcon: string;
+  productSeed: string;
+  productImageUrl?: string;
   merchantName: string;
   amount: number;
   dueDate: string;
@@ -74,7 +78,13 @@ export function InstallmentsView({
                 className="py-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
+                  <div className="flex items-start gap-3">
+                    <ProductImage
+                      product={{ icon: row.productIcon, id: row.productSeed, imageUrl: row.productImageUrl }}
+                      alt={row.productName}
+                      variant="thumb"
+                    />
+                    <div>
                     <p className="font-bold">
                       {row.productName}
                       <span className="ms-2 text-xs font-semibold text-muted">
@@ -105,6 +115,7 @@ export function InstallmentsView({
                         </span>
                       )}
                     </p>
+                    </div>
                   </div>
                   <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${STATE_STYLES[row.state]}`}>
                     {t(`state.${row.state}`)}

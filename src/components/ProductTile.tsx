@@ -37,9 +37,20 @@ const GRADIENTS = [
   "linear-gradient(135deg, var(--accent), var(--teal))",
 ];
 
-export function ProductTile({ icon, seed, large }: { icon: string; seed: string; large?: boolean }) {
+export function ProductTile({ icon, seed, large, thumb }: { icon: string; seed: string; large?: boolean; thumb?: boolean }) {
   const Icon = ICONS[icon] ?? Package;
   const gradient = GRADIENTS[[...seed].reduce((a, c) => a + c.charCodeAt(0), 0) % GRADIENTS.length];
+  if (thumb) {
+    return (
+      <span
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
+        style={{ backgroundImage: gradient }}
+        aria-hidden
+      >
+        <Icon className="h-5 w-5 text-white/90" strokeWidth={1.5} />
+      </span>
+    );
+  }
   return (
     <div
       className={`flex items-center justify-center rounded-2xl ${large ? "h-44" : "h-32"}`}

@@ -34,8 +34,14 @@ export default async function InstallmentsPage({
   const userId = session?.userId ?? "";
   const now = new Date();
 
-  const summary = await getInstallmentsSummary(userId, now);
-  const allRows = await listInstallmentRows(userId, now);
+  // Phase 8: summary, rows, history and the order list are independent
+  // reads — run them concurrently instead of one after another.
+  const [summary, allRows, historyRaw, userOrders] = await Promise.all([
+    getInstallmentsSummary(userId, now),
+    listInstallmentRows(userId, now),
+    getPaymentHistory(userId),
+    store.listOrdersByUser(userId),
+  ]);
   const filtered = allRows.filter((row) => {
     if (filter === "all") return true;
     if (filter === "paid") return row.state === "paid";
@@ -47,6 +53,9 @@ export default async function InstallmentsPage({
     index: row.installment.index,
     ofTotal: row.order.schedule.length,
     productName: row.product ? (l === "fa" ? row.product.nameFa : row.product.nameEn) : row.order.productId,
+    productIcon: row.product?.icon ?? "package",
+    productSeed: row.product?.id ?? row.order.productId,
+    productImageUrl: row.product?.imageUrl,
     merchantName: row.merchant ? (l === "fa" ? row.merchant.nameFa : row.merchant.nameEn) : "",
     amount: row.installment.amount,
     dueDate: row.installment.dueDate,
@@ -58,23 +67,23 @@ export default async function InstallmentsPage({
     penaltyPaid: row.installment.penaltyPaid,
     paidMethod: row.installment.paidMethod,
   }));
-  const history: HistoryRowData[] = (await getPaymentHistory(userId)).map((e) => ({
+  const history: HistoryRowData[] = historyRaw.map((e) => ({
     id: e.id,
     kind: e.refType === "penalty" ? "penalty" : "installment",
     amount: e.amount,
     createdAt: e.createdAt,
   }));
 
-  // Early-payoff quotes for the user's active orders.
-  const payoffCandidates: { order: Awaited<ReturnType<typeof store.listOrdersByUser>>[number]; quote: Awaited<ReturnType<typeof getPayoffQuote>> }[] = [];
-  for (const order of (await store.listOrdersByUser(userId)).filter((o) => o.status === "active")) {
-    payoffCandidates.push({ order, quote: await getPayoffQuote(order, now) });
-  }
+  // Early-payoff quotes for the user's active orders (pure computation
+  // per order — mapped, not awaited one by one).
+  const payoffCandidates = userOrders
+    .filter((o) => o.status === "active")
+    .map((order) => ({ order, quote: getPayoffQuote(order, now) }));
   const payoffs = payoffCandidates.filter((p) => p.quote !== null);
+  const payoffProductIds = [...new Set(payoffs.map((p) => p.order.productId))];
+  const payoffProductList = await Promise.all(payoffProductIds.map((id) => store.getProduct(id)));
   const payoffProductsById = new Map<string, Awaited<ReturnType<typeof store.getProduct>>>();
-  for (const { order } of payoffs) {
-    if (!payoffProductsById.has(order.productId)) payoffProductsById.set(order.productId, await store.getProduct(order.productId));
-  }
+  payoffProductIds.forEach((id, i) => payoffProductsById.set(id, payoffProductList[i]));
 
   const cards = [
     {

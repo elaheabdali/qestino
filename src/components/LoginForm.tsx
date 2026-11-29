@@ -1,12 +1,21 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Loader2, ShieldCheck, Store, User } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { useRouter } from "@/i18n/navigation";
+
+type PhoneError = "unknown_user" | "rate_limited" | "generic";
+
+const DEMO_ACCOUNTS = [
+  { role: "customer", phone: "09120000001", icon: User, labelKey: "demoCustomer" },
+  { role: "merchant", phone: "09120000002", icon: Store, labelKey: "demoMerchant" },
+  { role: "admin", phone: "09120000003", icon: ShieldCheck, labelKey: "demoAdmin" },
+] as const;
 
 const phoneSchema = z.object({
   phone: z.string().regex(/^09\d{9}$/, "phone"),
@@ -27,11 +36,15 @@ export function LoginForm() {
   const [phone, setPhone] = useState("");
   const [demoCode, setDemoCode] = useState<string | undefined>();
   const [serverError, setServerError] = useState(false);
+  const [phoneError, setPhoneError] = useState<PhoneError | null>(null);
+  const [demoBusy, setDemoBusy] = useState<string | null>(null);
+  const [demoError, setDemoError] = useState(false);
 
   const phoneForm = useForm<PhoneValues>({ resolver: zodResolver(phoneSchema) });
   const codeForm = useForm<CodeValues>({ resolver: zodResolver(codeSchema) });
 
   async function onPhone(values: PhoneValues) {
+    setPhoneError(null);
     setServerError(false);
     const res = await fetch("/api/auth/request-otp", {
       method: "POST",
@@ -39,7 +52,12 @@ export function LoginForm() {
       body: JSON.stringify(values),
     });
     if (!res.ok) {
-      setServerError(true);
+      // Distinct, honest errors (Phase 8): an unregistered number is not
+      // an "invalid code" — say so, and point at the demo accounts.
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      setPhoneError(
+        data?.error === "unknown_user" ? "unknown_user" : data?.error === "rate_limited" ? "rate_limited" : "generic",
+      );
       return;
     }
     const data = (await res.json()) as { demoCode?: string };
@@ -62,6 +80,41 @@ export function LoginForm() {
     const data = (await res.json()) as { redirectTo: string };
     router.push(data.redirectTo, { locale: locale as "fa" | "en" });
     router.refresh();
+  }
+
+  /** One-click demo login: runs the real OTP flow programmatically —
+   *  request a code, read the demo code from the response, verify. */
+  async function demoLogin(account: (typeof DEMO_ACCOUNTS)[number]) {
+    setDemoBusy(account.role);
+    setDemoError(false);
+    try {
+      const otpRes = await fetch("/api/auth/request-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: account.phone }),
+      });
+      const otpData = (await otpRes.json().catch(() => null)) as { demoCode?: string } | null;
+      if (!otpRes.ok || !otpData?.demoCode) {
+        setDemoError(true);
+        return;
+      }
+      const verifyRes = await fetch("/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: account.phone, code: otpData.demoCode }),
+      });
+      if (!verifyRes.ok) {
+        setDemoError(true);
+        return;
+      }
+      const data = (await verifyRes.json()) as { redirectTo: string };
+      router.push(data.redirectTo, { locale: locale as "fa" | "en" });
+      router.refresh();
+    } catch {
+      setDemoError(true);
+    } finally {
+      setDemoBusy(null);
+    }
   }
 
   const inputClass =
@@ -94,6 +147,15 @@ export function LoginForm() {
             <button type="submit" className={buttonClass} disabled={phoneForm.formState.isSubmitting}>
               {t("requestCode")}
             </button>
+            {phoneError && (
+              <p className="mt-3 text-sm text-red-600 dark:text-red-400">
+                {phoneError === "unknown_user"
+                  ? t("unknownUser")
+                  : phoneError === "rate_limited"
+                    ? t("rateLimited")
+                    : t("error")}
+              </p>
+            )}
           </motion.form>
         ) : (
           <motion.form
@@ -124,6 +186,33 @@ export function LoginForm() {
       </AnimatePresence>
 
       {serverError && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{t("error")}</p>}
+
+      <div className="mt-6 border-t border-border pt-5">
+        <p className="text-sm font-semibold">{t("demoTitle")}</p>
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          {DEMO_ACCOUNTS.map((account) => (
+            <button
+              key={account.role}
+              type="button"
+              onClick={() => demoLogin(account)}
+              disabled={demoBusy !== null}
+              className="flex flex-col items-center gap-1.5 rounded-2xl border border-border bg-background px-2 py-3 text-xs font-semibold transition hover:border-teal hover:bg-surface-muted disabled:opacity-60"
+            >
+              {demoBusy === account.role ? (
+                <Loader2 className="icon-pop h-5 w-5 animate-spin text-teal" />
+              ) : (
+                <account.icon className="icon-pop h-5 w-5 text-teal" />
+              )}
+              {t(account.labelKey)}
+              <span dir="ltr" className="text-[10px] font-normal text-muted">
+                {account.phone}
+              </span>
+            </button>
+          ))}
+        </div>
+        {demoError && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{t("demoFailed")}</p>}
+      </div>
+
       <p className="mt-5 text-xs leading-6 text-muted">{t("demoAccounts")}</p>
     </div>
   );

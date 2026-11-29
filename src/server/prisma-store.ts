@@ -202,6 +202,7 @@ export async function seedPrismaDatabase(client: PrismaClient): Promise<boolean>
         nameEn: p.nameEn,
         price: toBig(p.price),
         icon: p.icon,
+        imageUrl: p.imageUrl ?? null,
         active: p.active,
       })),
     }),
@@ -374,6 +375,7 @@ export class PrismaDataStore implements DataStore {
       nameEn: p.nameEn,
       price: Number(p.price),
       icon: p.icon,
+      imageUrl: p.imageUrl ?? undefined,
       active: p.active,
     }));
   }
@@ -381,7 +383,7 @@ export class PrismaDataStore implements DataStore {
     await this.ready();
     const row = await this.client.product.findUnique({ where: { id } });
     if (!row) return undefined;
-    return { id: row.id, merchantId: row.merchantId, nameFa: row.nameFa, nameEn: row.nameEn, price: Number(row.price), icon: row.icon, active: row.active };
+    return { id: row.id, merchantId: row.merchantId, nameFa: row.nameFa, nameEn: row.nameEn, price: Number(row.price), icon: row.icon, imageUrl: row.imageUrl ?? undefined, active: row.active };
   }
 
   async addLedgerEntry(entry: LedgerEntry): Promise<void> {

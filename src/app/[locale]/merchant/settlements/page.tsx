@@ -29,10 +29,14 @@ export default async function MerchantSettlementsPage({ params }: { params: Prom
     );
   }
 
-  const pending = pendingShareEntries(await store.listLedgerEntries(), merchant.id);
-  const batches = await store.listSettlements(merchant.id);
-  const payouts = await store.listPayoutRequests(merchant.id);
-  const finance = await getMerchantFinance(merchant.id);
+  // Phase 8: four independent reads, fetched concurrently.
+  const [allEntries, batches, payouts, finance] = await Promise.all([
+    store.listLedgerEntries(),
+    store.listSettlements(merchant.id),
+    store.listPayoutRequests(merchant.id),
+    getMerchantFinance(merchant.id),
+  ]);
+  const pending = pendingShareEntries(allEntries, merchant.id);
 
   return (
     <div>

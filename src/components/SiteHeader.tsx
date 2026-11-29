@@ -4,12 +4,17 @@ import { Link } from "@/i18n/navigation";
 import { LocaleSwitcher } from "./LocaleSwitcher";
 import { ThemeToggle } from "./ThemeToggle";
 
-export function Logo() {
+export function Logo({ panel = false }: { panel?: boolean }) {
   const t = useTranslations("Common");
   return (
-    <Link href="/" className="flex items-center gap-2">
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal text-teal-foreground">
-        <WalletCards className="h-5 w-5" />
+    <Link href="/" className="group flex items-center gap-2">
+      <span
+        className={`flex h-9 w-9 items-center justify-center rounded-xl text-teal-foreground ${
+          panel ? "shadow-md ring-1 ring-border" : "bg-teal"
+        }`}
+        style={panel ? { backgroundImage: "linear-gradient(135deg, var(--teal), var(--primary))" } : undefined}
+      >
+        <WalletCards className="icon-pop h-5 w-5" />
       </span>
       <span className="text-lg font-bold text-foreground">{t("appName")}</span>
     </Link>

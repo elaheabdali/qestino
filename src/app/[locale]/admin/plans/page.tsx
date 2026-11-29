@@ -13,14 +13,18 @@ export default async function AdminPlansPage({ params }: { params: Promise<{ loc
   setRequestLocale(locale);
   const t = await getTranslations("Subscription");
   const now = new Date();
-  const subscriptions: AdminSubscriptionRow[] = [];
-  for (const merchant of await store.listMerchants()) {
-    subscriptions.push({
-      merchant: { id: merchant.id, nameFa: merchant.nameFa, nameEn: merchant.nameEn },
-      subscription: (await evaluateSubscription(merchant.id, now)) ?? null,
-    });
-  }
-  const plans = await store.listPlans();
+  // Phase 8: subscription evaluations are independent per merchant —
+  // run them concurrently, in parallel with the plan list read.
+  const merchantList = await store.listMerchants();
+  const [subscriptions, plans] = await Promise.all([
+    Promise.all(
+      merchantList.map(async (merchant): Promise<AdminSubscriptionRow> => ({
+        merchant: { id: merchant.id, nameFa: merchant.nameFa, nameEn: merchant.nameEn },
+        subscription: (await evaluateSubscription(merchant.id, now)) ?? null,
+      })),
+    ),
+    store.listPlans(),
+  ]);
 
   return (
     <div>

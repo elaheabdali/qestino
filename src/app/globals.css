@@ -67,6 +67,85 @@ body {
   color: var(--foreground);
 }
 
+/*
+  Phase 8 interaction + motion system.
+  One consistent pass, defined once here instead of per-component:
+  - every interactive element gets cursor: pointer (Tailwind v4's
+    preflight resets buttons to the default cursor);
+  - motion tokens: --motion-fast 120ms (hover feedback), --motion-base
+    200ms (state changes), both on an ease-out curve;
+  - .icon-pop: icons inside links/buttons softly scale on hover;
+  - .card-lift: clickable cards rise 2px with a shadow on hover;
+  - buttons press in (scale .98) while active;
+  - a single focus-visible ring for keyboard users.
+  The reduced-motion block at the bottom of this file collapses all
+  transition/animation durations, which neutralizes these effects for
+  users who ask for that.
+*/
+:root {
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  button:not(:disabled),
+  a[href],
+  [role="button"],
+  select,
+  summary,
+  label[for],
+  input[type="checkbox"],
+  input[type="radio"] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  button:not(:disabled) {
+    transition:
+      transform var(--motion-fast) var(--ease-out-soft),
+      background-color var(--motion-fast) var(--ease-out-soft),
+      opacity var(--motion-fast) var(--ease-out-soft);
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.98);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@utility icon-pop {
+  transition: transform var(--motion-base) var(--ease-out-soft);
+}
+
+a:hover .icon-pop,
+button:hover .icon-pop,
+[role="button"]:hover .icon-pop {
+  transform: scale(1.12);
+}
+
+@utility card-lift {
+  transition:
+    transform var(--motion-base) var(--ease-out-soft),
+    box-shadow var(--motion-base) var(--ease-out-soft),
+    background-color var(--motion-base) var(--ease-out-soft);
+}
+
+.card-lift:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 12px 24px -12px rgb(11 31 58 / 0.25),
+    0 4px 8px -4px rgb(11 31 58 / 0.12);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

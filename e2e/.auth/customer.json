@@ -2,10 +2,10 @@
   "cookies": [
     {
       "name": "qestino_session",
-      "value": "eyJ1c2VySWQiOiJ1X2N1c3RvbWVyIiwicGhvbmUiOiIwOTEyMDAwMDAwMSIsInJvbGUiOiJjdXN0b21lciIsImV4cCI6MTc5NjU2MDM5MjQ2NH0.MmfE86na_uXYDuv10UazuMISt-OmINRF7g-BIXejGp4",
+      "value": "eyJ1c2VySWQiOiJ1X2N1c3RvbWVyIiwicGhvbmUiOiIwOTEyMDAwMDAwMSIsInJvbGUiOiJjdXN0b21lciIsImV4cCI6MTc5NjU3MjcxNzQ3NH0.did1Peunn55wijl6ZbgFtT-iGMASfwyM5P2viQ5ZjHE",
       "domain": "localhost",
       "path": "/",
-      "expires": 1796560392.467,
+      "expires": 1796572717.476,
       "httpOnly": true,
       "secure": true,
       "sameSite": "Lax"

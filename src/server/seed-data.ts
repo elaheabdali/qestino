@@ -16,16 +16,16 @@ export const SEED_MERCHANTS: Merchant[] = [
 ];
 
 export const SEED_PRODUCTS: Product[] = [
-  { id: "p_phone", merchantId: "m_digitech", nameFa: "گوشی هوشمند A۵۴", nameEn: "Smartphone A54", price: 32_500_000, icon: "smartphone", active: true },
-  { id: "p_laptop", merchantId: "m_digitech", nameFa: "لپ‌تاپ ۱۴ اینچی پرو", nameEn: "Pro 14-inch Laptop", price: 58_900_000, icon: "laptop", active: true },
-  { id: "p_headphones", merchantId: "m_digitech", nameFa: "هدفون بی‌سیم نویزگیر", nameEn: "Noise-Cancelling Wireless Headphones", price: 4_800_000, icon: "headphones", active: true },
-  { id: "p_watch", merchantId: "m_digitech", nameFa: "ساعت هوشمند سری ۹", nameEn: "Smartwatch Series 9", price: 9_700_000, icon: "watch", active: true },
-  { id: "p_fridge", merchantId: "m_homeplus", nameFa: "یخچال فریزر ۲۸ فوت", nameEn: "28ft Refrigerator Freezer", price: 74_000_000, icon: "refrigerator", active: true },
-  { id: "p_washer", merchantId: "m_homeplus", nameFa: "ماشین لباسشویی ۹ کیلویی", nameEn: "9kg Washing Machine", price: 41_500_000, icon: "washing", active: true },
-  { id: "p_airfryer", merchantId: "m_homeplus", nameFa: "سرخ‌کن بدون روغن ۵ لیتری", nameEn: "5L Air Fryer", price: 6_300_000, icon: "cooking", active: true },
-  { id: "p_jacket", merchantId: "m_modino", nameFa: "کاپشن چرم طبیعی", nameEn: "Genuine Leather Jacket", price: 5_900_000, icon: "jacket", active: true },
-  { id: "p_sneakers", merchantId: "m_modino", nameFa: "کفش رانینگ ایرزوم", nameEn: "AirZoom Running Sneakers", price: 3_850_000, icon: "footprints", active: true },
-  { id: "p_handbag", merchantId: "m_modino", nameFa: "کیف دستی چرم زنانه", nameEn: "Leather Handbag", price: 2_950_000, icon: "handbag", active: true },
+  { id: "p_phone", merchantId: "m_digitech", nameFa: "گوشی هوشمند A۵۴", nameEn: "Smartphone A54", price: 32_500_000, icon: "smartphone", imageUrl: "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=900&q=70", active: true },
+  { id: "p_laptop", merchantId: "m_digitech", nameFa: "لپ‌تاپ ۱۴ اینچی پرو", nameEn: "Pro 14-inch Laptop", price: 58_900_000, icon: "laptop", imageUrl: "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?auto=format&fit=crop&w=900&q=70", active: true },
+  { id: "p_headphones", merchantId: "m_digitech", nameFa: "هدفون بی‌سیم نویزگیر", nameEn: "Noise-Cancelling Wireless Headphones", price: 4_800_000, icon: "headphones", imageUrl: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=70", active: true },
+  { id: "p_watch", merchantId: "m_digitech", nameFa: "ساعت هوشمند سری ۹", nameEn: "Smartwatch Series 9", price: 9_700_000, icon: "watch", imageUrl: "https://images.unsplash.com/photo-1579586337278-3befd40fd17a?auto=format&fit=crop&w=900&q=70", active: true },
+  { id: "p_fridge", merchantId: "m_homeplus", nameFa: "یخچال فریزر ۲۸ فوت", nameEn: "28ft Refrigerator Freezer", price: 74_000_000, icon: "refrigerator", imageUrl: "https://images.unsplash.com/photo-1571175443880-49e1d25b2bc5?auto=format&fit=crop&w=900&q=70", active: true },
+  { id: "p_washer", merchantId: "m_homeplus", nameFa: "ماشین لباسشویی ۹ کیلویی", nameEn: "9kg Washing Machine", price: 41_500_000, icon: "washing", imageUrl: "https://images.unsplash.com/photo-1545173168-9f1947eebb7f?auto=format&fit=crop&w=900&q=70", active: true },
+  { id: "p_airfryer", merchantId: "m_homeplus", nameFa: "سرخ‌کن بدون روغن ۵ لیتری", nameEn: "5L Air Fryer", price: 6_300_000, icon: "cooking", imageUrl: "https://images.unsplash.com/photo-1630384060421-cb20d0e0649d?auto=format&fit=crop&w=900&q=70", active: true },
+  { id: "p_jacket", merchantId: "m_modino", nameFa: "کاپشن چرم طبیعی", nameEn: "Genuine Leather Jacket", price: 5_900_000, icon: "jacket", imageUrl: "https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=900&q=70", active: true },
+  { id: "p_sneakers", merchantId: "m_modino", nameFa: "کفش رانینگ ایرزوم", nameEn: "AirZoom Running Sneakers", price: 3_850_000, icon: "footprints", imageUrl: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=70", active: true },
+  { id: "p_handbag", merchantId: "m_modino", nameFa: "کیف دستی چرم زنانه", nameEn: "Leather Handbag", price: 2_950_000, icon: "handbag", imageUrl: "https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=900&q=70", active: true },
 ];
 
 export const SEED_PLANS: SubscriptionPlan[] = [

@@ -1,8 +1,13 @@
 # Qestino (قسطینو)
 
-**Buy now, pay in installments.** Qestino is a BNPL (buy-now-pay-later) credit platform for the Iranian market: customers get shopping credit and a transparent installment schedule, merchants sell on credit and receive settlements, and admins review credit applications and reconcile the money.
+[![Live demo](https://img.shields.io/badge/live%20demo-qestino.vercel.app-0E7C7B)](https://qestino.vercel.app)
+[![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs&logoColor=white)](https://qestino.vercel.app)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://github.com/elaheabdali/qestino)
+[![Unit tests](https://img.shields.io/badge/unit%20tests-119%20passing-brightgreen)](https://github.com/elaheabdali/qestino)
+[![Playwright E2E](https://img.shields.io/badge/E2E-10%20passing-brightgreen?logo=playwright&logoColor=white)](https://github.com/elaheabdali/qestino)
+[![PageSpeed](https://img.shields.io/badge/PageSpeed%20Performance%20%28desktop%29-99-brightgreen)](https://qestino.vercel.app)
 
-> **One-line pitch:** a complete installment-credit platform — OTP onboarding with a real Iranian national-code checksum, a derived-balance ledger that reconciles itself, lazy overdue/penalty derivation, pro-rated merchant subscriptions, SSE notifications, AI document extraction, and a Prisma/Postgres adapter behind the same store interface the in-memory test store implements.
+**Buy now, pay in installments.** Qestino is a BNPL installment-credit platform for the Iranian market with three role panels — customer, merchant and admin. Customers apply for credit in a four-step wizard (Iranian national-code checksum, document upload, optional AI extraction of the national card), buy from merchants with a wallet down payment and a transparent installment schedule, and pay installments or settle early; merchants sell on credit with zero collection risk, receive settlement batches and payouts against a derived balance, and subscribe to plans with pro-rated mid-period changes; admins review credit applications, run settlements and refunds, and watch a reconciliation page replay the ledger's posting rules and flag any disagreement. All money lives in an append-only, derived-balance ledger with idempotency keys enforced in Postgres; payments run through the Zarinpal sandbox (or an identical mock gateway offline), notifications stream in real time over SSE, and the app is fully bilingual FA/EN with RTL/LTR.
 
 ## Live demo
 
@@ -19,6 +24,16 @@ Seeded demo users (the same seed runs in the in-memory store and in Postgres):
 | Admin | `09120000003` | `/fa/admin` |
 
 **How login works in the demo:** there is no password. Enter the phone on `/fa/login`, and because `DEMO_OTP=true` the 5-digit one-time code is shown on the login page itself in a labelled “Demo code” box (in production the same flow sends the code by SMS and the box disappears — see *Auth* below). Every other rule is real: codes are HMAC-hashed at rest, expire in 2 minutes, and are rate-limited.
+
+## Highlights
+
+- **Money is derived, never stored** — balances are Σ settled credits − Σ settled debits over an append-only ledger; idempotency keys are unique-constrained in Postgres, so a replayed payment callback or a retried posting can never apply twice.
+- **Installment engine in integer Toman** — 2%/month service fee, the last installment absorbs rounding, late penalty of 0.1%/day capped at the installment itself; overdue state and penalties are derived at read time, never stored.
+- **Real credit rules** — approved limit = `min(requested, 6 × monthly income)`; the Iranian national-code checksum gates every application; admin rejection requires a reason.
+- **Reconciliation that checks itself** — the admin reconciliation page replays the posting rules over the ledger and verifies six invariants, flagging any disagreement it finds.
+- **Subscriptions without cron** — lazy expiry and auto-renewal evaluated at read time; mid-period plan changes are pro-rated by a pure function shared between the quote the merchant confirms and the posting that charges it.
+- **Two stores, one contract** — Prisma + Neon Postgres (13 tables, money as `BigInt`) in production; the in-memory store behind the same async `DataStore` interface is what the unit tests and the Playwright suite run against.
+- **Measured, not claimed** — production PageSpeed Insights (desktop): Performance **99**, Accessibility **96**, Best Practices **100**, SEO **100**; **119/119** unit tests and **10/10** Playwright E2E green; Vercel functions pinned to Frankfurt (`fra1`), the same region as the database (Phase 8).
 
 ## Features by role
 
@@ -52,7 +67,7 @@ Seeded demo users (the same seed runs in the in-memory store and in Postgres):
 
 | Suite | What | Result |
 |---|---|---|
-| Vitest + React Testing Library | Engine, ledger, orders, subscriptions, notifications, AI client, server services, components — **116 tests** | **116/116 passing** |
+| Vitest + React Testing Library | Engine, ledger, orders, subscriptions, notifications, AI client, server services, components — **119 tests** | **119/119 passing** |
 | Playwright (Chromium) | 8 end-to-end specs + 2 auth setup steps against the **production build** in memory mode: landing + calculator, theme/locale switch, UI OTP login, role guard, and one serial money journey (credit wizard → admin approval → mock-gateway wallet top-up → BNPL purchase with wallet down payment → first installment paid) | **10/10 passing** |
 
 Run them with `npm run test` and `npm run test:e2e`. The E2E suite has already paid for itself: it caught a real intermittent page crash (an unclamped animation frame in the money `CountUp` could render a negative amount and trip the money formatter's assertion) — fixed in the component, with a unit regression test; see Phase 7b below.
@@ -229,6 +244,30 @@ Before any payment this equals the financed total of active orders (a schedule s
 **Performance** was measured, not estimated — per-route First Load JS from the chunks in each route's initial HTML, and a local Lighthouse run; both are reported with their environment caveats in *Performance* at the top of this README.
 
 **Showcase polish.** Per-locale metadata is now generated per locale (title/description/Open Graph/Twitter basics follow the page's language), and the app has an SVG favicon in the brand palette (navy tile, teal wallet, gold coin).
+
+## Phase 8: UX & perceived-performance overhaul — region fix, parallel queries, loading architecture, motion system, product photos
+
+Phase 8 came out of a hands-on review of the **live** site by the owner. The headline complaint was that panel navigation felt *delayed* — clicks responded, but pages arrived with lag — alongside a UI that felt dry, missing `cursor: pointer` on clickable elements, static icons, and no loading states anywhere.
+
+**Diagnosis — why the panels felt slow.** Three compounding causes, in order of impact:
+
+1. **Region mismatch (the big one).** The Neon database lives in `aws-eu-central-1` (Frankfurt), but Vercel ran the server functions in its default US region. *Every* Prisma query was a transatlantic round trip (~80–100 ms before any work happened), and panel pages run several queries per render. Fix: a top-level `"regions": ["fra1"]` in `vercel.json`, which pins **all** server functions of the project to Frankfurt — the same region as the database. (The per-function `functions` glob form exists too; the top-level form is the current documented way to cover every App Router route at once.)
+2. **Sequential awaits of independent queries.** Pages awaited independent store calls one after another — the wallet waited for its balance before even starting the ledger read; the orders page awaited one product/merchant lookup per order *inside a loop*; the installments page chained summary → rows → history → payoff products; the admin settlements page derived each merchant's finances serially. All of these are now `Promise.all` over the unique ids / independent reads (see the per-file list in the git history). The installments service itself also built rows one awaited round trip per installment — rows are now built concurrently, and each row's product + merchant lookups run together.
+3. **No loading states.** With no `loading.tsx` anywhere, a navigation showed the *previous* page until the slowest query finished — the classic "feels delayed" pattern. Phase 8 adds a faithful skeleton for **every** route segment (23 `loading.tsx` files mirroring each page's real layout — the panel shell and sidebar stay put, only the content area pulses), plus in-page `Suspense` boundaries where a page mixes a fast shell with slow sections: the wallet's balance card and transaction history now stream in independently, and the shop grid streams under its static header. Skeletons are dependency-free CSS pulse, built from one shared `Skeleton` component set, and theme-aware via the design tokens.
+
+**Interaction + motion system (one site-wide pass).**
+
+- **Cursor rule, globally:** a base CSS layer gives `cursor: pointer` to buttons, links, `[role="button"]`, selects, `summary`, `label[for]` and checkbox/radio inputs, and `cursor: not-allowed` to disabled controls — no per-component edits.
+- **Motion tokens:** `--motion-fast: 120ms` (hover feedback), `--motion-base: 200ms`, `--ease-out-soft`, defined in the theme. Two shared utilities: `.icon-pop` (icons inside a hovered link/button scale to 1.12) and `.card-lift` (clickable cards rise 2px with a soft shadow). Buttons transition on the fast token and press to `scale(.98)`; every focusable element gets one consistent `:focus-visible` ring. A `prefers-reduced-motion` block collapses the transitions/animations, and the Motion-based pieces check `useReducedMotion` individually.
+- **Sidebar redesign:** the active item now carries a Motion `layoutId` pill that *slides* between items (plus an inline-start indicator bar that flips correctly in RTL), icons inherit the hover pop, nav items stagger in on first mount, the logo tile gets the brand gradient + ring, and the bottom of the sidebar is a user card — avatar initial, localized role label + role chip, phone number, and a logout button. Active detection is longest-prefix match, so `/dashboard/orders/123` highlights Orders, not Overview.
+- **Page transitions:** an `[locale]/template.tsx` wraps every route — panels and public pages — in a 180 ms fade + 8 px rise, disabled under reduced motion.
+- **Login:** three one-click demo-login buttons (customer / merchant / admin) that run the *real* OTP flow programmatically — request OTP → read the demo code from the response → verify → follow the server's redirect — each with its own loading spinner. And the misleading error is fixed: an unregistered number now gets its own localized message ("This number is not registered — use a demo account below") instead of the generic invalid-code text; rate limiting gets its own message too. (Open self-registration remains out of scope by design.)
+
+**Landing.** Two new sections under the hero/calculator: a **products showcase** — real seeded products with photos, linking into `/shop/[id]` — and a **three-panels** section with one card per role (feature bullets, link to login). Both use scroll-reveal (`whileInView`) and the existing tokens only; no new colors or fonts.
+
+**Product photos.** Products previously rendered as gradient icon tiles. Each of the 10 seeded products now has a real, fitting Unsplash photo (`images.unsplash.com`, `?auto=format&fit=crop&w=900&q=70`), and **every URL was curl-verified to return HTTP 200 before it was used**. The data path: `imageUrl` on the `Product` domain type → Prisma schema + migration `0002_product_images` (offline `migrate diff`, same pattern as `0001`) → seed data → both store adapters. Because the live database was already seeded, a one-off update script was run through the Neon tunnel to backfill `imageUrl` for all 10 live products by their stable ids — verified afterwards with a read-only query: **10/10 products have a non-null `imageUrl`**. On the config side: this project has **no Content-Security-Policy** (checked — nothing to extend), so only `images.remotePatterns` for `images.unsplash.com` was added to `next.config.ts`. In the UI, a `ProductImage` component renders the photo with `next/image` (card 4:3 with a soft hover zoom, large hero, and 40 px thumbnails in order and installment rows) and falls back to the exact previous icon tile if the image errors — a dead URL can never break a card. The fallback decision is a pure function (`resolveProductVisual`) with unit tests.
+
+**Measured locally** (production build, memory store, warm, `curl` TTFB/total — single samples on a shared VM, so treat the panel numbers as ±noise): `/fa` 6.8 → 6.5 ms, `/fa/login` 6.9 → 6.0 ms, `/fa/dashboard` 26.3 → 22.9 ms, `/fa/dashboard/wallet` 24.8 → 32.6 ms, `/fa/dashboard/installments` 22.8 → 25.0 ms. Local numbers **cannot** show the real win: with an in-memory store there are no database round trips to parallelize or co-locate, so what dominates locally is React render time (and the wallet/installments pages now render *more* — streamed sections and photo thumbnails). The region fix and the parallel queries pay off against the real Frankfurt database in production, where each removed or co-located round trip was worth ~80–100 ms. Gates: **119/119 unit tests** (116 + 3 new for the image fallback), **10/10 Playwright E2E**, build + typecheck clean, lint clean (one known font `<link>` warning).
 
 ## The installment engine (`src/lib/`)
 

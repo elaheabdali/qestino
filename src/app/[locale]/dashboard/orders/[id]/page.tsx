@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { InstallmentPayActions } from "@/components/InstallmentPayActions";
 import { OrderActions } from "@/components/OrderActions";
 import { PayoffActions } from "@/components/PayoffActions";
-import { ProductTile } from "@/components/ProductTile";
+import { ProductImage } from "@/components/ProductImage";
 import { formatDueDate } from "@/lib/installments";
 import { formatMoney } from "@/lib/money";
 import { deriveInstallmentState, installmentPenalty, orderFinancedTotal } from "@/lib/orders";
@@ -28,11 +28,14 @@ export default async function OrderDetailPage({
   const session = await getSession();
   const order = await store.getOrder(id);
   if (!order || !session || order.userId !== session.userId) notFound();
-  const product = await store.getProduct(order.productId);
-  const merchant = await store.getMerchant(order.merchantId);
+  // Phase 8: product and merchant are independent reads — fetch together.
+  const [product, merchant] = await Promise.all([
+    store.getProduct(order.productId),
+    store.getMerchant(order.merchantId),
+  ]);
   const needsPayment = order.status === "payment_pending" || order.status === "payment_failed";
   const now = new Date();
-  const payoffQuote = await getPayoffQuote(order, now);
+  const payoffQuote = getPayoffQuote(order, now);
 
   return (
     <div>
@@ -62,7 +65,11 @@ export default async function OrderDetailPage({
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
         <div className="space-y-6">
-          {product && <ProductTile icon={product.icon} seed={product.id} large />}
+          {product && (
+            <div className="group">
+              <ProductImage product={product} alt={l === "fa" ? product.nameFa : product.nameEn} variant="large" />
+            </div>
+          )}
           <section className="rounded-3xl border border-border bg-surface p-5">
             <dl className="space-y-2 text-sm">
               <div className="flex justify-between">

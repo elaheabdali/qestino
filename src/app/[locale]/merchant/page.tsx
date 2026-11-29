@@ -28,10 +28,14 @@ export default async function MerchantHome({ params }: { params: Promise<{ local
     );
   }
 
-  const finance = await getMerchantFinance(merchant.id);
   // Phase 6: opening the panel evaluates the subscription lazily —
-  // an overdue one auto-renews or expires right here.
-  const subscription = await evaluateSubscription(merchant.id, new Date());
+  // an overdue one auto-renews or expires right here. Phase 8: the
+  // finance derivation and the subscription evaluation are independent
+  // reads, so they now run concurrently.
+  const [finance, subscription] = await Promise.all([
+    getMerchantFinance(merchant.id),
+    evaluateSubscription(merchant.id, new Date()),
+  ]);
   const tSub = await getTranslations("Subscription");
   const cards = [
     { label: t("totalSales"), value: finance.totalSales },

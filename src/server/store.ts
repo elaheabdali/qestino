@@ -44,6 +44,12 @@ export interface Product {
   price: number; // integer Toman
   /** Lucide icon key used by the shop tiles (see components/ProductTile). */
   icon: string;
+  /**
+   * Real product photo (Unsplash, curl-verified — Phase 8). Optional:
+   * products without one (or whose image fails to load) fall back to the
+   * designed icon tile; see components/ProductImage.
+   */
+  imageUrl?: string;
   active: boolean;
 }
 

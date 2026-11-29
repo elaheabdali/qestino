@@ -37,11 +37,17 @@ export interface InstallmentRow {
 }
 
 async function toRow(order: Order, installment: OrderInstallment, asOf: Date): Promise<InstallmentRow> {
+  // Product and merchant lookups are independent — fetch them together
+  // (Phase 8: every sequential round trip to the DB costs real latency).
+  const [product, merchant] = await Promise.all([
+    store.getProduct(order.productId),
+    store.getMerchant(order.merchantId),
+  ]);
   return {
     order,
     installment,
-    product: await store.getProduct(order.productId),
-    merchant: await store.getMerchant(order.merchantId),
+    product,
+    merchant,
     state: deriveInstallmentState(installment, asOf),
     penalty: installmentPenalty(installment, asOf),
     daysUntilDue: daysUntilDue(installment, asOf),
@@ -56,10 +62,10 @@ export async function listInstallmentRows(userId: string, asOf: Date = new Date(
   const orders = (await store.listOrdersByUser(userId)).filter(
     (o) => o.status === "active" || o.status === "completed",
   );
-  const rows: InstallmentRow[] = [];
-  for (const order of orders) {
-    for (const inst of order.schedule) rows.push(await toRow(order, inst, asOf));
-  }
+  // Rows are independent of each other — build them concurrently
+  // instead of one awaited round trip per installment (Phase 8).
+  const pairs = orders.flatMap((order) => order.schedule.map((inst) => ({ order, inst })));
+  const rows = await Promise.all(pairs.map(({ order, inst }) => toRow(order, inst, asOf)));
   return rows.sort((a, b) => a.installment.dueDate.localeCompare(b.installment.dueDate));
 }
 

@@ -2,7 +2,7 @@ import { ArrowRight, ClipboardList } from "lucide-react";
 import { getLocale, getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { CheckoutClient } from "@/components/CheckoutClient";
-import { ProductTile } from "@/components/ProductTile";
+import { ProductImage } from "@/components/ProductImage";
 import { SiteHeader } from "@/components/SiteHeader";
 import { Link } from "@/i18n/navigation";
 import { formatMoney } from "@/lib/money";
@@ -21,10 +21,15 @@ export default async function CheckoutPage({ params }: { params: Promise<{ local
 
   const session = await getSession();
   const isCustomer = session?.role === "customer";
-  const application = isCustomer ? await store.getCreditApplicationByUser(session.userId) : undefined;
-  const hasCredit = Boolean(isCustomer && application?.status === "approved" && (await store.findUserById(session.userId))?.creditLimit);
-  const credit = isCustomer ? await getCreditView(session.userId) : { creditLimit: 0, used: 0, available: 0 };
-  const walletBalance = isCustomer ? await getWalletBalance(session.userId) : 0;
+  // Phase 8: the four customer reads are independent — fetch them
+  // concurrently instead of four sequential round trips.
+  const [application, credit, walletBalance, user] = await Promise.all([
+    isCustomer ? store.getCreditApplicationByUser(session.userId) : Promise.resolve(undefined),
+    isCustomer ? getCreditView(session.userId) : Promise.resolve({ creditLimit: 0, used: 0, available: 0 }),
+    isCustomer ? getWalletBalance(session.userId) : Promise.resolve(0),
+    isCustomer ? store.findUserById(session.userId) : Promise.resolve(undefined),
+  ]);
+  const hasCredit = Boolean(isCustomer && application?.status === "approved" && user?.creditLimit);
 
   return (
     <div className="min-h-screen">
@@ -37,7 +42,9 @@ export default async function CheckoutPage({ params }: { params: Promise<{ local
 
         <div className="mt-5 grid gap-6 lg:grid-cols-[1fr_1.6fr]">
           <div>
-            <ProductTile icon={product.icon} seed={product.id} large />
+            <div className="group">
+              <ProductImage product={product} alt={l === "fa" ? product.nameFa : product.nameEn} variant="large" />
+            </div>
             <h1 className="mt-4 text-2xl font-extrabold">{l === "fa" ? product.nameFa : product.nameEn}</h1>
             <p className="mt-1 text-sm text-muted">{merchant ? (l === "fa" ? merchant.nameFa : merchant.nameEn) : ""}</p>
             <p className="mt-2 text-xl font-bold text-teal">{formatMoney(product.price, l)}</p>

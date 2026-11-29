@@ -1,5 +1,6 @@
 import { Package } from "lucide-react";
 import { getLocale, getTranslations, setRequestLocale } from "next-intl/server";
+import { ProductImage } from "@/components/ProductImage";
 import { Link } from "@/i18n/navigation";
 import { formatDueDate } from "@/lib/installments";
 import { formatMoney } from "@/lib/money";
@@ -22,12 +23,18 @@ export default async function OrdersPage({ params }: { params: Promise<{ locale:
   const t = await getTranslations("Orders");
   const session = await getSession();
   const orders = session ? await store.listOrdersByUser(session.userId) : [];
+  // Phase 8: per-order lookups used to run one awaited round trip at a
+  // time inside this loop. Collect the unique ids and fetch concurrently.
+  const productIds = [...new Set(orders.map((o) => o.productId))];
+  const merchantIds = [...new Set(orders.map((o) => o.merchantId))];
+  const [productList, merchantList] = await Promise.all([
+    Promise.all(productIds.map((id) => store.getProduct(id))),
+    Promise.all(merchantIds.map((id) => store.getMerchant(id))),
+  ]);
   const productsById = new Map<string, Awaited<ReturnType<typeof store.getProduct>>>();
+  productIds.forEach((id, i) => productsById.set(id, productList[i]));
   const merchantsById = new Map<string, Awaited<ReturnType<typeof store.getMerchant>>>();
-  for (const order of orders) {
-    if (!productsById.has(order.productId)) productsById.set(order.productId, await store.getProduct(order.productId));
-    if (!merchantsById.has(order.merchantId)) merchantsById.set(order.merchantId, await store.getMerchant(order.merchantId));
-  }
+  merchantIds.forEach((id, i) => merchantsById.set(id, merchantList[i]));
 
   return (
     <div>
@@ -53,13 +60,18 @@ export default async function OrdersPage({ params }: { params: Promise<{ locale:
               <Link
                 key={order.id}
                 href={`/dashboard/orders/${order.id}`}
-                className="rounded-3xl border border-border bg-surface p-5 transition hover:bg-surface-muted"
+                className="card-lift rounded-3xl border border-border bg-surface p-5 transition hover:border-teal"
               >
                 <span className="flex items-start justify-between gap-3">
-                  <span>
-                    <span className="block font-bold">{product ? (l === "fa" ? product.nameFa : product.nameEn) : order.productId}</span>
-                    <span className="mt-0.5 block text-xs text-muted">
-                      {merchant ? (l === "fa" ? merchant.nameFa : merchant.nameEn) : ""} · {formatDueDate(new Date(order.createdAt), l)}
+                  <span className="flex items-start gap-3">
+                    {product && (
+                      <ProductImage product={product} alt={l === "fa" ? product.nameFa : product.nameEn} variant="thumb" />
+                    )}
+                    <span>
+                      <span className="block font-bold">{product ? (l === "fa" ? product.nameFa : product.nameEn) : order.productId}</span>
+                      <span className="mt-0.5 block text-xs text-muted">
+                        {merchant ? (l === "fa" ? merchant.nameFa : merchant.nameEn) : ""} · {formatDueDate(new Date(order.createdAt), l)}
+                      </span>
                     </span>
                   </span>
                   <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${STATUS_STYLES[order.status]}`}>

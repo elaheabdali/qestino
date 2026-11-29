@@ -102,6 +102,7 @@ model Product {
   nameEn     String
   price      BigInt // integer Toman
   icon       String
+  imageUrl   String?
   active     Boolean
 
   @@index([merchantId])

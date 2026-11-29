@@ -9,17 +9,24 @@ export default async function AdminSettlementsPage({ params }: { params: Promise
   setRequestLocale(locale);
   const l = (await getLocale()) as "fa" | "en";
   const t = await getTranslations("AdminOps");
-  const merchants: MerchantSettlementRow[] = [];
-  for (const m of await store.listMerchants()) {
-    const finance = await getMerchantFinance(m.id);
-    merchants.push({
-      id: m.id,
-      name: l === "fa" ? m.nameFa : m.nameEn,
-      pendingTotal: finance.pendingSettlement,
-      availableBalance: finance.availableBalance,
-    });
-  }
-  const payouts = await store.listPayoutRequests();
+  // Phase 8: per-merchant finance derivations used to be awaited one
+  // merchant at a time; they are independent, so run them concurrently,
+  // in parallel with the payout queue read.
+  const merchantList = await store.listMerchants();
+  const [merchants, payouts] = await Promise.all([
+    Promise.all(
+      merchantList.map(async (m): Promise<MerchantSettlementRow> => {
+        const finance = await getMerchantFinance(m.id);
+        return {
+          id: m.id,
+          name: l === "fa" ? m.nameFa : m.nameEn,
+          pendingTotal: finance.pendingSettlement,
+          availableBalance: finance.availableBalance,
+        };
+      }),
+    ),
+    store.listPayoutRequests(),
+  ]);
 
   return (
     <div>

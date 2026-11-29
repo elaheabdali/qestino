@@ -13,8 +13,8 @@ export function PanelLayout({ session, role, children }: { session: Session; rol
   return (
     <div className="mx-auto flex min-h-screen max-w-7xl flex-col md:flex-row">
       <aside className="border-b border-border bg-surface md:min-h-screen md:w-64 md:border-b-0 md:border-e">
-        <div className="p-4">
-          <PanelSidebar role={role} />
+        <div className="p-4 md:sticky md:top-0 md:h-screen">
+          <PanelSidebar role={role} phone={session.phone} />
         </div>
       </aside>
       <main className="flex-1 p-4 md:p-8">

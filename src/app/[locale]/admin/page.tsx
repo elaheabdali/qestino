@@ -12,10 +12,10 @@ export default async function AdminHome({ params }: { params: Promise<{ locale: 
       <PanelOverview titleKey="Admin" />
       <Link
         href="/admin/credit"
-        className="mt-6 flex items-center justify-between gap-3 rounded-3xl border border-border bg-surface p-5 transition hover:bg-surface-muted"
+        className="card-lift mt-6 flex items-center justify-between gap-3 rounded-3xl border border-border bg-surface p-5 transition hover:border-teal"
       >
         <span className="flex items-center gap-3">
-          <ClipboardList className="h-6 w-6 text-teal" />
+          <ClipboardList className="icon-pop h-6 w-6 text-teal" />
           <span>
             <span className="block font-bold">{t("title")}</span>
             <span className="mt-0.5 block text-sm text-muted">{t("subtitle")}</span>
