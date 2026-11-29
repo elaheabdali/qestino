@@ -67,7 +67,9 @@ First Load JS, measured as the sum of the JS chunks referenced by each route's i
 | `/fa/shop` | 12 | 773 kB | 242 kB |
 | `/fa/dashboard` | 13 | 778 kB | 244 kB |
 
-Lighthouse (performance category, mobile emulation) against the same local production build: **score 69**, LCP 3.1 s, CLS 0, TBT 1,340 ms, FCP 0.9 s. Environment caveats, stated plainly: the audit ran on a small shared-CPU sandbox VM with the app server and Chrome competing for the same cores, and the sandbox cannot reach Google Fonts, so text rendered in fallback system fonts. Treat these as a local baseline — the meaningful Lighthouse number is the one measured on the live deployment after Phase 7c.
+Lighthouse (performance category, mobile emulation) against the same local production build: **score 69**, LCP 3.1 s, CLS 0, TBT 1,340 ms, FCP 0.9 s. Environment caveats, stated plainly: the audit ran on a small shared-CPU sandbox VM with the app server and Chrome competing for the same cores, and the sandbox cannot reach Google Fonts, so text rendered in fallback system fonts. Treat these as a local baseline only.
+
+**Live, measured on the production deployment** ([qestino.vercel.app](https://qestino.vercel.app), PageSpeed Insights, desktop, 2026-11-29): **Performance 99 · Accessibility 96 · Best Practices 100 · SEO 100**.
 
 ## Phase 1 scope
 
@@ -361,4 +363,4 @@ src/
 - **Phase 6 (done):** Merchant subscriptions with lazy expiry + auto-renew and integer-Toman pro-rating (period end unchanged, commission snapshotted per order), real-time notifications over SSE (persisted records as source of truth), AI national-card extraction with checksum-validated suggestions and a manual-entry fallback
 - **Phase 7a (done):** Prisma + Postgres (Neon) persistence adapter — async DataStore, BigInt money, DB-enforced ledger idempotency, lazy seeding; verified live against Neon incl. restart persistence
 - **Phase 7b (done):** Playwright E2E suite (10/10 against the production build, incl. the full money journey), measured bundle sizes + a local Lighthouse baseline, showcase README, per-locale OG metadata + favicon — and one real bug found by the suite and fixed (unclamped `CountUp` animation frame rendering a negative amount)
-- **Phase 7c:** Production deploy (Vercel + Neon `DATABASE_URL`, real AI env vars) and the live Lighthouse measurement
+- **Phase 7c (done):** Production deploy on Vercel + Neon (`DATABASE_URL` pooled, `DEMO_OTP`, mock payment provider), live verification of the full flow against the production database, and the live PageSpeed measurement above (Performance 99, desktop). Real AI activation remains an env-var step (`AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL`)
