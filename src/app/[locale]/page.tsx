@@ -140,6 +140,16 @@ async function PanelsSection() {
 function Footer() {
   const t = useTranslations("Footer");
   return (
-    <footer className="border-t border-border py-6 text-center text-sm text-muted">{t("rights")}</footer>
+    <footer className="border-t border-border py-6 text-center text-sm text-muted">
+      <p>{t("rights")}</p>
+      <nav aria-label={t("terms")} className="mt-3 flex items-center justify-center gap-5">
+        <Link href="/terms" className="font-medium transition hover:text-foreground">
+          {t("terms")}
+        </Link>
+        <Link href="/privacy" className="font-medium transition hover:text-foreground">
+          {t("privacy")}
+        </Link>
+      </nav>
+    </footer>
   );
 }

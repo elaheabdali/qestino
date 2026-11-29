@@ -120,6 +120,7 @@ export function AdminSettlementsView({
                 value={notes[p.id] ?? ""}
                 onChange={(e) => setNotes((prev) => ({ ...prev, [p.id]: e.target.value }))}
                 placeholder={t("decisionNote")}
+                aria-label={t("decisionNote")}
                 className="min-w-48 flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm"
               />
               <button

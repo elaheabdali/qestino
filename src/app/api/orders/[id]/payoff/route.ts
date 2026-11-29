@@ -4,6 +4,7 @@ import { requireApiRole } from "@/server/credit";
 import { installmentErrorResponse } from "@/server/installment-http";
 import { initiateOrderPayoffGateway, payoffOrderFromWallet } from "@/server/payments/service";
 import { PaymentError } from "@/server/payments/provider";
+import { enforceRateLimit } from "@/server/rate-limit";
 
 const bodySchema = z.object({
   method: z.enum(["wallet", "gateway"]),
@@ -20,6 +21,9 @@ const bodySchema = z.object({
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireApiRole("customer");
   if ("response" in auth) return auth.response;
+  // Payoff moves the whole remaining balance: rate-limited (Phase 9).
+  const limited = enforceRateLimit(`payoff:${auth.session.userId}`, 10, 10 * 60_000);
+  if (limited) return limited;
   const { id } = await params;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });

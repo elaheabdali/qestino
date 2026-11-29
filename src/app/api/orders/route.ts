@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiRole } from "@/server/credit";
 import { createBnplOrder, OrderError } from "@/server/payments/service";
+import { enforceRateLimit } from "@/server/rate-limit";
 import { store } from "@/server/store";
 
 const bodySchema = z.object({
@@ -29,6 +30,9 @@ export async function GET() {
 export async function POST(req: Request) {
   const auth = await requireApiRole("customer");
   if ("response" in auth) return auth.response;
+  // Checkout start is a payment initiation: rate-limited per user (Phase 9).
+  const limited = enforceRateLimit(`checkout:${auth.session.userId}`, 10, 10 * 60_000);
+  if (limited) return limited;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
 

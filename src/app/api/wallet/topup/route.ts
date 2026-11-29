@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireApiRole } from "@/server/credit";
 import { initiateWalletTopUp } from "@/server/payments/service";
 import { PaymentError } from "@/server/payments/provider";
+import { enforceRateLimit } from "@/server/rate-limit";
 
 const bodySchema = z.object({
   amount: z.number().int().positive().max(500_000_000),
@@ -17,6 +18,10 @@ const bodySchema = z.object({
 export async function POST(req: Request) {
   const auth = await requireApiRole("customer");
   if ("response" in auth) return auth.response;
+  // Payment initiation is rate-limited per user (Phase 9): 10 top-up
+  // starts per 10 minutes is far above any honest usage.
+  const limited = enforceRateLimit(`topup:${auth.session.userId}`, 10, 10 * 60_000);
+  if (limited) return limited;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
 

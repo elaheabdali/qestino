@@ -6,6 +6,7 @@ import {
   initiateInstallmentGatewayPayment,
   payInstallmentFromWallet,
 } from "@/server/payments/service";
+import { enforceRateLimit } from "@/server/rate-limit";
 import { PaymentError } from "@/server/payments/provider";
 
 const bodySchema = z.object({
@@ -28,6 +29,10 @@ export async function POST(
 ) {
   const auth = await requireApiRole("customer");
   if ("response" in auth) return auth.response;
+  // Installment payment moves money (wallet) or starts a gateway
+  // payment: rate-limited per user (Phase 9).
+  const limited = enforceRateLimit(`installment-pay:${auth.session.userId}`, 20, 10 * 60_000);
+  if (limited) return limited;
   const { orderId, index } = await params;
   const installmentIndex = Number.parseInt(index, 10);
   if (!Number.isInteger(installmentIndex) || installmentIndex < 1) {

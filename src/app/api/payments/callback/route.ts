@@ -18,6 +18,14 @@ export async function GET(req: Request) {
   const status = url.searchParams.get("Status") ?? "NOK";
   const origin = url.origin;
 
+  // Query-param validation (Phase 9): a real gateway authority is a
+  // short token. An over-long or empty one can never resolve to an
+  // intent, so it takes the same failed-payment path an unknown
+  // authority takes — without a pointless unbounded lookup.
+  if (authority.length === 0 || authority.length > 128) {
+    return NextResponse.redirect(`${origin}/fa/dashboard/wallet?payment=failed`);
+  }
+
   try {
     const outcome = await handlePaymentCallback(authority, status);
     const { intent } = outcome;

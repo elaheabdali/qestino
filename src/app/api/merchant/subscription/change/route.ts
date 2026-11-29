@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireApiRole } from "@/server/credit";
 import { initiateSubscriptionChangeGateway } from "@/server/payments/service";
 import { ownMerchant } from "@/server/settlements";
+import { enforceRateLimit } from "@/server/rate-limit";
 import { subscriptionErrorResponse } from "@/server/subscription-http";
 import { applyZeroChargeChange, changePlanFromBalance, previewPlanChange, evaluateSubscription } from "@/server/subscriptions";
 import { store } from "@/server/store";
@@ -25,6 +26,10 @@ export async function POST(req: Request) {
   if ("response" in auth) return auth.response;
   const merchant = await ownMerchant(auth.session.userId);
   if (!merchant) return NextResponse.json({ error: "merchant_not_found" }, { status: 404 });
+  // A plan change can charge the balance or start a gateway payment:
+  // rate-limited per merchant (Phase 9).
+  const limited = enforceRateLimit(`subscription-change:${merchant.id}`, 10, 10 * 60_000);
+  if (limited) return limited;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
 
