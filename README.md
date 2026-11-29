@@ -6,7 +6,7 @@
 
 ## Live demo
 
-**Live demo: (added after deploy)**
+**Live demo: [qestino.vercel.app](https://qestino.vercel.app)** — deployed 2026-11-29 on Vercel + Neon Postgres; sign in with a demo account below (the OTP code is shown on screen in demo mode).
 
 ## Demo accounts
 
