@@ -18,7 +18,7 @@ export default async function MerchantSettlementsPage({ params }: { params: Prom
   const l = (await getLocale()) as "fa" | "en";
   const t = await getTranslations("MerchantPanel");
   const session = await getSession();
-  const merchant = session ? ownMerchant(session.userId) : undefined;
+  const merchant = session ? await ownMerchant(session.userId) : undefined;
 
   if (!merchant) {
     return (
@@ -29,10 +29,10 @@ export default async function MerchantSettlementsPage({ params }: { params: Prom
     );
   }
 
-  const pending = pendingShareEntries(store.listLedgerEntries(), merchant.id);
-  const batches = store.listSettlements(merchant.id);
-  const payouts = store.listPayoutRequests(merchant.id);
-  const finance = getMerchantFinance(merchant.id);
+  const pending = pendingShareEntries(await store.listLedgerEntries(), merchant.id);
+  const batches = await store.listSettlements(merchant.id);
+  const payouts = await store.listPayoutRequests(merchant.id);
+  const finance = await getMerchantFinance(merchant.id);
 
   return (
     <div>

@@ -10,7 +10,7 @@ export default async function AdminOrdersPage({ params }: { params: Promise<{ lo
   setRequestLocale(locale);
   const l = (await getLocale()) as "fa" | "en";
   const t = await getTranslations("AdminOps");
-  const rows = listOrderRows(l);
+  const rows = await listOrderRows(l);
 
   return (
     <div>

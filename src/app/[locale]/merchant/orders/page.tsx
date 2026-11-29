@@ -12,8 +12,8 @@ export default async function MerchantOrdersPage({ params }: { params: Promise<{
   const l = (await getLocale()) as "fa" | "en";
   const t = await getTranslations("MerchantPanel");
   const session = await getSession();
-  const merchant = session ? ownMerchant(session.userId) : undefined;
-  const rows = merchant ? listOrderRows(l, merchant.id) : [];
+  const merchant = session ? await ownMerchant(session.userId) : undefined;
+  const rows = merchant ? await listOrderRows(l, merchant.id) : [];
 
   return (
     <div>

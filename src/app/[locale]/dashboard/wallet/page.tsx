@@ -23,8 +23,8 @@ export default async function WalletPage({
   const { payment } = await searchParams;
   const session = await getSession();
   const userId = session?.userId ?? "";
-  const balance = getWalletBalance(userId);
-  const entries = store.listLedgerEntries(walletAccount(userId));
+  const balance = await getWalletBalance(userId);
+  const entries = await store.listLedgerEntries(walletAccount(userId));
 
   return (
     <div>

@@ -38,7 +38,7 @@ export async function POST(
 
   try {
     if (parsed.data.method === "wallet") {
-      const result = payInstallmentFromWallet({
+      const result = await payInstallmentFromWallet({
         orderId,
         userId: auth.session.userId,
         index: installmentIndex,

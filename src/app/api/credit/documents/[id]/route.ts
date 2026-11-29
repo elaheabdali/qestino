@@ -6,7 +6,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const auth = await requireApiRole("customer");
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const app = getOrCreateDraft(auth.session);
+  const app = await getOrCreateDraft(auth.session);
   if (app.status !== "draft") {
     return NextResponse.json({ error: "not_editable", status: app.status }, { status: 409 });
   }
@@ -15,6 +15,6 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if (app.documents.length === before) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
-  touch(app);
+  await touch(app);
   return NextResponse.json({ ok: true });
 }

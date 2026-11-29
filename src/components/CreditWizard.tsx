@@ -18,6 +18,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
 import { z } from "zod";
+import { AiExtractPanel } from "@/components/AiExtractPanel";
 import { CreditStatus } from "@/components/CreditStatus";
 import { DocumentUploader, type UiDocument } from "@/components/DocumentUploader";
 import {
@@ -161,7 +162,7 @@ export function CreditWizard() {
       requestedAmount: 0,
     },
   });
-  const { register, control, trigger, reset, formState } = form;
+  const { register, control, trigger, reset, formState, setValue } = form;
   const values = useWatch({ control }) as WizardValues;
 
   // Hydrate once from the loaded draft.
@@ -420,6 +421,19 @@ export function CreditWizard() {
                     onRemoved={(id) => setDocuments((prev) => prev.filter((d) => d.id !== id))}
                   />
                 ))}
+
+                <AiExtractPanel
+                  documentId={documents.find((d) => d.kind === "national_card")?.id}
+                  onApply={(suggestion) => {
+                    // Explicit user-confirmed prefill of step 1 — the AI
+                    // never writes the form on its own. Jump back to
+                    // step 1 so the user reviews what was filled.
+                    if (suggestion.fullName) setValue("fullName", suggestion.fullName, { shouldValidate: true, shouldDirty: true });
+                    if (suggestion.nationalId) setValue("nationalId", suggestion.nationalId, { shouldValidate: true, shouldDirty: true });
+                    if (suggestion.birthDate) setValue("birthDate", suggestion.birthDate, { shouldValidate: true, shouldDirty: true });
+                    setStep(0);
+                  }}
+                />
 
                 <div className="rounded-2xl border border-border p-4">
                   <h3 className="text-sm font-bold">{t("reviewTitle")}</h3>

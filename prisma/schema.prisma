@@ -1,0 +1,238 @@
+// Qestino — Prisma schema (Phase 7a)
+//
+// Models every entity behind the DataStore interface (src/server/store.ts).
+// Design notes:
+//  - Money columns are BigInt: Prisma Int is a signed 32-bit integer
+//    (~2.1B), which a 100M-Toman credit limit plus aggregate entries can
+//    approach; BigInt is exact, and the adapter converts BigInt <-> number
+//    at the boundary (JS numbers are exact for integers up to 2^53, far
+//    beyond any Toman amount this demo will ever hold).
+//  - Domain timestamps are ISO strings in the domain types, so timestamp
+//    columns are String (ISO 8601, UTC) — lexicographic order equals
+//    chronological order, preserving the in-memory store's sort semantics
+//    exactly. The one exception is User.createdAt, a Date in the domain,
+//    stored as DateTime.
+//  - Nested/aggregate payloads (credit documents + admin decision, order
+//    installment schedule, payment-intent change quote, settlement entry
+//    id lists) are Json columns: they are always read and written as a
+//    whole with their parent row, never queried by inner fields.
+//  - Enums are plain strings so the DB values match the domain string
+//    unions character-for-character (no mapping layer to drift).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String   @id
+  phone       String   @unique
+  role        String // customer | merchant | admin
+  creditLimit BigInt? // integer Toman, set by an admin credit decision
+  createdAt   DateTime
+
+  @@map("users")
+}
+
+model OtpChallenge {
+  phone     String @id
+  codeHash  String
+  expiresAt BigInt // epoch ms
+  attempts  Int
+
+  @@map("otp_challenges")
+}
+
+model OtpRequestLog {
+  id    Int    @id @default(autoincrement())
+  phone String
+  at    BigInt // epoch ms
+
+  @@index([phone, at])
+  @@map("otp_request_log")
+}
+
+model CreditApplication {
+  id                  String  @id
+  userId              String
+  phone               String
+  status              String // draft | submitted | under_review | approved | rejected
+  currentStep         Int
+  fullName            String
+  nationalId          String
+  birthDate           String
+  jobType             String
+  employer            String
+  monthlyIncome       BigInt // integer Toman
+  workExperienceYears Int
+  requestedAmount     BigInt // integer Toman
+  documents           Json // CreditDocument[]
+  adminDecision       Json? // AdminDecision
+  createdAt           String // ISO timestamp
+  updatedAt           String // ISO timestamp
+  submittedAt         String? // ISO timestamp
+
+  @@index([userId])
+  @@index([status])
+  @@map("credit_applications")
+}
+
+model Merchant {
+  id                String @id
+  ownerUserId       String
+  nameFa            String
+  nameEn            String
+  category          String // electronics | home_appliances | fashion
+  commissionPercent Float
+
+  products Product[]
+
+  @@map("merchants")
+}
+
+model Product {
+  id         String   @id
+  merchantId String
+  merchant   Merchant @relation(fields: [merchantId], references: [id])
+  nameFa     String
+  nameEn     String
+  price      BigInt // integer Toman
+  icon       String
+  active     Boolean
+
+  @@index([merchantId])
+  @@map("products")
+}
+
+model LedgerEntry {
+  id             String  @id
+  accountId      String
+  direction      String // credit | debit
+  amount         BigInt // positive integer Toman
+  status         String // pending | settled | failed | refunded
+  refType        String
+  refId          String
+  idempotencyKey String  @unique
+  memo           String?
+  settlementId   String?
+  createdAt      String // ISO timestamp
+
+  @@index([accountId])
+  @@index([refId])
+  @@map("ledger_entries")
+}
+
+model Order {
+  id                 String  @id
+  userId             String
+  merchantId         String
+  productId          String
+  totalPrice         BigInt // integer Toman
+  downPayment        BigInt // integer Toman
+  downPaymentPercent Float
+  financedAmount     BigInt // integer Toman
+  fee                BigInt // integer Toman
+  commissionPercent  Float?
+  months             Int
+  status             String // payment_pending | active | payment_failed | cancelled | completed | refunded
+  schedule           Json // OrderInstallment[]
+  createdAt          String // ISO timestamp
+  updatedAt          String // ISO timestamp
+
+  @@index([userId])
+  @@index([merchantId])
+  @@map("orders")
+}
+
+model PaymentIntent {
+  id             String  @id
+  authority      String  @unique
+  userId         String
+  purpose        String
+  refId          String
+  installmentIndex Int?
+  planId         String?
+  changeQuote    Json? // { unusedCredit, charge, excessCredit }
+  amount         BigInt // integer Toman
+  status         String // initiated | verified | failed | cancelled
+  idempotencyKey String  @unique
+  gatewayRefId   String?
+  locale         String
+  provider       String
+  createdAt      String // ISO timestamp
+  updatedAt      String // ISO timestamp
+
+  @@index([userId])
+  @@map("payment_intents")
+}
+
+model SettlementBatch {
+  id          String @id
+  merchantId  String
+  entryIds    Json // string[] — ledger entry ids settled by this batch
+  totalAmount BigInt // integer Toman
+  createdBy   String
+  createdAt   String // ISO timestamp
+
+  @@index([merchantId])
+  @@map("settlement_batches")
+}
+
+model PayoutRequest {
+  id         String  @id
+  merchantId String
+  amount     BigInt // integer Toman
+  status     String // pending | approved | rejected
+  decidedBy  String?
+  decidedAt  String? // ISO timestamp
+  note       String?
+  createdAt  String // ISO timestamp
+
+  @@index([merchantId])
+  @@map("payout_requests")
+}
+
+model Plan {
+  id                String  @id
+  nameFa            String
+  nameEn            String
+  price             BigInt // integer Toman / month
+  commissionPercent Float
+  active            Boolean
+
+  @@map("plans")
+}
+
+model MerchantSubscription {
+  id            String  @id
+  merchantId    String  @unique
+  planId        String
+  status        String // active | expired | cancelled
+  periodStart   String // ISO timestamp
+  periodEnd     String // ISO timestamp
+  autoRenew     Boolean
+  lastPricePaid BigInt // integer Toman
+  lastIntentId  String?
+
+  @@map("merchant_subscriptions")
+}
+
+model Notification {
+  id        String  @id
+  userId    String
+  kind      String
+  titleFa   String
+  titleEn   String
+  bodyFa    String
+  bodyEn    String
+  refId     String?
+  readAt    String? // ISO timestamp
+  createdAt String // ISO timestamp
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}

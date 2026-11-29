@@ -9,22 +9,24 @@ export default async function AdminSettlementsPage({ params }: { params: Promise
   setRequestLocale(locale);
   const l = (await getLocale()) as "fa" | "en";
   const t = await getTranslations("AdminOps");
-  const merchants: MerchantSettlementRow[] = store.listMerchants().map((m) => {
-    const finance = getMerchantFinance(m.id);
-    return {
+  const merchants: MerchantSettlementRow[] = [];
+  for (const m of await store.listMerchants()) {
+    const finance = await getMerchantFinance(m.id);
+    merchants.push({
       id: m.id,
       name: l === "fa" ? m.nameFa : m.nameEn,
       pendingTotal: finance.pendingSettlement,
       availableBalance: finance.availableBalance,
-    };
-  });
+    });
+  }
+  const payouts = await store.listPayoutRequests();
 
   return (
     <div>
       <h1 className="text-2xl font-bold">{t("settlementsTitle")}</h1>
       <p className="mt-1 text-sm text-muted">{t("settlementsSubtitle")}</p>
       <div className="mt-6">
-        <AdminSettlementsView merchants={merchants} payouts={store.listPayoutRequests()} />
+        <AdminSettlementsView merchants={merchants} payouts={payouts} />
       </div>
     </div>
   );

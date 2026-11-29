@@ -34,8 +34,8 @@ export default async function InstallmentsPage({
   const userId = session?.userId ?? "";
   const now = new Date();
 
-  const summary = getInstallmentsSummary(userId, now);
-  const allRows = listInstallmentRows(userId, now);
+  const summary = await getInstallmentsSummary(userId, now);
+  const allRows = await listInstallmentRows(userId, now);
   const filtered = allRows.filter((row) => {
     if (filter === "all") return true;
     if (filter === "paid") return row.state === "paid";
@@ -58,7 +58,7 @@ export default async function InstallmentsPage({
     penaltyPaid: row.installment.penaltyPaid,
     paidMethod: row.installment.paidMethod,
   }));
-  const history: HistoryRowData[] = getPaymentHistory(userId).map((e) => ({
+  const history: HistoryRowData[] = (await getPaymentHistory(userId)).map((e) => ({
     id: e.id,
     kind: e.refType === "penalty" ? "penalty" : "installment",
     amount: e.amount,
@@ -66,11 +66,15 @@ export default async function InstallmentsPage({
   }));
 
   // Early-payoff quotes for the user's active orders.
-  const payoffs = store
-    .listOrdersByUser(userId)
-    .filter((o) => o.status === "active")
-    .map((order) => ({ order, quote: getPayoffQuote(order, now) }))
-    .filter((p) => p.quote !== null);
+  const payoffCandidates: { order: Awaited<ReturnType<typeof store.listOrdersByUser>>[number]; quote: Awaited<ReturnType<typeof getPayoffQuote>> }[] = [];
+  for (const order of (await store.listOrdersByUser(userId)).filter((o) => o.status === "active")) {
+    payoffCandidates.push({ order, quote: await getPayoffQuote(order, now) });
+  }
+  const payoffs = payoffCandidates.filter((p) => p.quote !== null);
+  const payoffProductsById = new Map<string, Awaited<ReturnType<typeof store.getProduct>>>();
+  for (const { order } of payoffs) {
+    if (!payoffProductsById.has(order.productId)) payoffProductsById.set(order.productId, await store.getProduct(order.productId));
+  }
 
   const cards = [
     {
@@ -134,7 +138,7 @@ export default async function InstallmentsPage({
           <p className="mt-1 text-sm text-muted">{t("payoffDesc")}</p>
           <ul className="mt-3 space-y-3">
             {payoffs.map(({ order, quote }) => {
-              const product = store.getProduct(order.productId);
+              const product = payoffProductsById.get(order.productId);
               return (
                 <li key={order.id} className="flex flex-wrap items-center justify-between gap-3">
                   <span className="text-sm font-semibold">

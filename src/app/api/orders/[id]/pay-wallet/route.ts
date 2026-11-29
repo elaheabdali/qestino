@@ -8,7 +8,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   if ("response" in auth) return auth.response;
   const { id } = await params;
   try {
-    const order = payOrderFromWallet({ orderId: id, userId: auth.session.userId });
+    const order = await payOrderFromWallet({ orderId: id, userId: auth.session.userId });
     return NextResponse.json({ order: { ...order } });
   } catch (error) {
     if (error instanceof OrderError) {

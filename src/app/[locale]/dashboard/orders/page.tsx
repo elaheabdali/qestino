@@ -21,7 +21,13 @@ export default async function OrdersPage({ params }: { params: Promise<{ locale:
   const l = (await getLocale()) as "fa" | "en";
   const t = await getTranslations("Orders");
   const session = await getSession();
-  const orders = session ? store.listOrdersByUser(session.userId) : [];
+  const orders = session ? await store.listOrdersByUser(session.userId) : [];
+  const productsById = new Map<string, Awaited<ReturnType<typeof store.getProduct>>>();
+  const merchantsById = new Map<string, Awaited<ReturnType<typeof store.getMerchant>>>();
+  for (const order of orders) {
+    if (!productsById.has(order.productId)) productsById.set(order.productId, await store.getProduct(order.productId));
+    if (!merchantsById.has(order.merchantId)) merchantsById.set(order.merchantId, await store.getMerchant(order.merchantId));
+  }
 
   return (
     <div>
@@ -40,8 +46,8 @@ export default async function OrdersPage({ params }: { params: Promise<{ locale:
       ) : (
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           {orders.map((order) => {
-            const product = store.getProduct(order.productId);
-            const merchant = store.getMerchant(order.merchantId);
+            const product = productsById.get(order.productId);
+            const merchant = merchantsById.get(order.merchantId);
             const nextUnpaid = order.schedule.find((i) => i.status === "unpaid");
             return (
               <Link

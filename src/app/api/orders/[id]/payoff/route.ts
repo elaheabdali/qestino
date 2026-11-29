@@ -26,7 +26,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   try {
     if (parsed.data.method === "wallet") {
-      const result = payoffOrderFromWallet({ orderId: id, userId: auth.session.userId });
+      const result = await payoffOrderFromWallet({ orderId: id, userId: auth.session.userId });
       return NextResponse.json({
         kind: "paid",
         total: result.total,

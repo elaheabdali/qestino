@@ -8,7 +8,7 @@ export default async function AdminLedgerPage({ params }: { params: Promise<{ lo
   const { locale } = await params;
   setRequestLocale(locale);
   const t = await getTranslations("AdminOps");
-  const rows: LedgerRowData[] = store.listLedgerEntries().map((e) => ({
+  const rows: LedgerRowData[] = (await store.listLedgerEntries()).map((e) => ({
     id: e.id,
     createdAt: e.createdAt,
     accountId: e.accountId,

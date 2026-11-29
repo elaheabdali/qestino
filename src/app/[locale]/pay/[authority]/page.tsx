@@ -14,7 +14,7 @@ export default async function MockPayPage({ params }: { params: Promise<{ locale
   setRequestLocale(locale);
   const l = (await getLocale()) as "fa" | "en";
   const t = await getTranslations("Pay");
-  const intent = store.getPaymentIntentByAuthority(authority);
+  const intent = await store.getPaymentIntentByAuthority(authority);
 
   return (
     <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center px-4 py-10">

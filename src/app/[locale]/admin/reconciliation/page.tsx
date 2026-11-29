@@ -7,7 +7,7 @@ export default async function AdminReconciliationPage({ params }: { params: Prom
   const { locale } = await params;
   setRequestLocale(locale);
   const t = await getTranslations("AdminOps");
-  const report = runReconciliation();
+  const report = await runReconciliation();
 
   return (
     <div>

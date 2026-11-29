@@ -22,7 +22,15 @@
 
 export type LedgerDirection = "credit" | "debit";
 export type LedgerStatus = "pending" | "settled" | "failed" | "refunded";
-export type LedgerRefType = "wallet_topup" | "order" | "installment" | "penalty" | "refund" | "payout";
+export type LedgerRefType =
+  | "wallet_topup"
+  | "order"
+  | "installment"
+  | "penalty"
+  | "refund"
+  | "payout"
+  | "subscription"
+  | "subscription_credit";
 
 export interface LedgerEntry {
   id: string;

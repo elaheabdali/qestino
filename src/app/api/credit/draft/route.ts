@@ -18,7 +18,7 @@ const draftSchema = z.object({
 export async function GET() {
   const auth = await requireApiRole("customer");
   if ("response" in auth) return auth.response;
-  const app = getOrCreateDraft(auth.session);
+  const app = await getOrCreateDraft(auth.session);
   return NextResponse.json({ application: serializeApplication(app) });
 }
 
@@ -30,11 +30,11 @@ export async function PUT(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid_body" }, { status: 400 });
   }
-  const app = getOrCreateDraft(auth.session);
+  const app = await getOrCreateDraft(auth.session);
   if (app.status !== "draft") {
     return NextResponse.json({ error: "not_editable", status: app.status }, { status: 409 });
   }
   Object.assign(app, parsed.data);
-  touch(app);
+  await touch(app);
   return NextResponse.json({ application: serializeApplication(app) });
 }

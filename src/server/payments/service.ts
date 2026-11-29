@@ -21,7 +21,17 @@ import {
   type Order,
   type OrderInstallment,
 } from "@/lib/orders";
+import { notifyOrderCreated } from "@/server/notifications";
 import { store, type PaymentIntent } from "@/server/store";
+import {
+  SubscriptionError,
+  applySubscriptionChangeFromIntent,
+  applySubscriptionPurchaseFromIntent,
+  assertPurchasable,
+  evaluateSubscription,
+  getEffectiveCommissionPercent,
+  previewPlanChange,
+} from "@/server/subscriptions";
 import { getPaymentProvider } from "./index";
 import { PaymentError } from "./provider";
 
@@ -54,7 +64,7 @@ const nowIso = () => new Date().toISOString();
 /* Ledger helpers                                                      */
 /* ------------------------------------------------------------------ */
 
-function postToLedger(input: {
+async function postToLedger(input: {
   accountId: string;
   direction: "credit" | "debit";
   amount: number;
@@ -63,24 +73,24 @@ function postToLedger(input: {
   refId: string;
   idempotencyKey: string;
   memo?: string;
-}): LedgerEntry {
-  const { entry, created } = postLedgerEntry(store.listLedgerEntries(), {
+}): Promise<LedgerEntry> {
+  const { entry, created } = postLedgerEntry(await store.listLedgerEntries(), {
     id: randomUUID(),
     createdAt: nowIso(),
     ...input,
   });
-  if (created) store.addLedgerEntry(entry);
+  if (created) await store.addLedgerEntry(entry);
   return entry;
 }
 
-export function getWalletBalance(userId: string): number {
-  return deriveBalance(store.listLedgerEntries(), walletAccount(userId));
+export async function getWalletBalance(userId: string): Promise<number> {
+  return deriveBalance(await store.listLedgerEntries(), walletAccount(userId));
 }
 
-export function getCreditView(userId: string): { creditLimit: number; used: number; available: number } {
-  const user = store.findUserById(userId);
+export async function getCreditView(userId: string): Promise<{ creditLimit: number; used: number; available: number }> {
+  const user = await store.findUserById(userId);
   const creditLimit = user?.creditLimit ?? 0;
-  const orders = store.listOrdersByUser(userId);
+  const orders = await store.listOrdersByUser(userId);
   const used = usedCredit(orders);
   return { creditLimit, used, available: availableCredit(creditLimit, orders) };
 }
@@ -97,6 +107,7 @@ function newIntent(input: {
   locale: string;
   idempotencyKey: string;
   installmentIndex?: number;
+  planId?: string;
 }): PaymentIntent {
   const ts = nowIso();
   return {
@@ -110,9 +121,9 @@ function newIntent(input: {
   };
 }
 
-function touchIntent(intent: PaymentIntent): PaymentIntent {
+async function touchIntent(intent: PaymentIntent): Promise<PaymentIntent> {
   intent.updatedAt = nowIso();
-  store.savePaymentIntent(intent);
+  await store.savePaymentIntent(intent);
   return intent;
 }
 
@@ -135,11 +146,11 @@ async function requestGatewayPayment(
       metadata: { locale: intent.locale, intentId: intent.id },
     });
     intent.authority = result.authority;
-    touchIntent(intent);
+    await touchIntent(intent);
     return { payUrl: result.payUrl };
   } catch (cause) {
     intent.status = "failed";
-    touchIntent(intent);
+    await touchIntent(intent);
     throw cause instanceof PaymentError
       ? cause
       : new PaymentError("gateway_request_failed", String(cause));
@@ -167,7 +178,7 @@ export async function initiateWalletTopUp(input: {
     idempotencyKey: `topup-intent:${randomUUID()}`,
   });
   intent.refId = intent.id;
-  store.savePaymentIntent(intent);
+  await store.savePaymentIntent(intent);
   const { payUrl } = await requestGatewayPayment(intent, input.callbackUrl, "Qestino wallet top-up");
   return { intent, payUrl };
 }
@@ -181,7 +192,7 @@ export type CallbackOutcome =
   | { kind: "failed"; intent: PaymentIntent; reason: "cancelled_by_user" | "verify_failed" };
 
 export async function handlePaymentCallback(authority: string, status: string): Promise<CallbackOutcome> {
-  const intent = store.getPaymentIntentByAuthority(authority);
+  const intent = await store.getPaymentIntentByAuthority(authority);
   if (!intent) throw new PaymentError("unknown_authority", `No payment intent for authority ${authority}`);
 
   // Replay of an already-verified callback: return the stored result,
@@ -195,7 +206,7 @@ export async function handlePaymentCallback(authority: string, status: string): 
   // never happened, and an order stays payment_pending for retry.
   if (status !== "OK") {
     intent.status = "failed";
-    touchIntent(intent);
+    await touchIntent(intent);
     return { kind: "failed", intent, reason: "cancelled_by_user" };
   }
 
@@ -205,16 +216,16 @@ export async function handlePaymentCallback(authority: string, status: string): 
     refId = verified.refId;
   } catch {
     intent.status = "failed";
-    touchIntent(intent);
+    await touchIntent(intent);
     return { kind: "failed", intent, reason: "verify_failed" };
   }
 
   intent.status = "verified";
   intent.gatewayRefId = refId;
-  touchIntent(intent);
+  await touchIntent(intent);
 
   if (intent.purpose === "wallet_topup") {
-    postToLedger({
+    await postToLedger({
       accountId: walletAccount(intent.userId),
       direction: "credit",
       amount: intent.amount,
@@ -225,23 +236,27 @@ export async function handlePaymentCallback(authority: string, status: string): 
       memo: "Wallet top-up via gateway",
     });
   } else if (intent.purpose === "order_downpayment") {
-    const order = store.getOrder(intent.refId);
-    if (order && order.status !== "active") activateOrder(order);
+    const order = await store.getOrder(intent.refId);
+    if (order && order.status !== "active") await activateOrder(order);
   } else if (intent.purpose === "installment_payment") {
     // Settle exactly this installment. If it was already paid through
     // another path while the payer was at the gateway, settleInstallment
     // is a no-op — combined with the verified-intent short-circuit
     // above and the ledger's idempotency keys, the payment applies once.
-    const order = store.getOrder(intent.refId);
+    const order = await store.getOrder(intent.refId);
     const inst = order?.schedule.find((i) => i.index === intent.installmentIndex);
     if (order && inst) {
-      settleInstallment(order, inst, { method: "gateway", asOf: new Date(), walletDebit: false });
+      await settleInstallment(order, inst, { method: "gateway", asOf: new Date(), walletDebit: false });
     }
   } else if (intent.purpose === "order_payoff") {
-    const order = store.getOrder(intent.refId);
+    const order = await store.getOrder(intent.refId);
     if (order && order.status === "active") {
-      applyPayoffSettlement(order, new Date());
+      await applyPayoffSettlement(order, new Date());
     }
+  } else if (intent.purpose === "subscription_purchase") {
+    await applySubscriptionPurchaseFromIntent(intent, new Date());
+  } else if (intent.purpose === "subscription_change") {
+    await applySubscriptionChangeFromIntent(intent, new Date());
   }
 
   return { kind: "verified", intent, alreadyVerified: false };
@@ -263,13 +278,20 @@ export async function handlePaymentCallback(authority: string, status: string): 
  * The down payment itself is external cash (gateway) or a separate
  * wallet debit (wallet path) — it is not part of the financed books.
  */
-export function activateOrder(order: Order): Order {
+export async function activateOrder(order: Order): Promise<Order> {
   if (order.status === "active") return order;
-  const merchant = store.getMerchant(order.merchantId);
-  const { commission, merchantAmount } = commissionSplit(order.totalPrice, merchant?.commissionPercent ?? 0);
+  const merchant = await store.getMerchant(order.merchantId);
+  // Phase 6: the commission percent was snapshotted onto the order at
+  // purchase time (from the merchant's subscription plan). A plan
+  // change after purchase must never rewrite this order's split, so
+  // the snapshot wins; the merchant record is only a legacy fallback.
+  const { commission, merchantAmount } = commissionSplit(
+    order.totalPrice,
+    order.commissionPercent ?? merchant?.commissionPercent ?? 0,
+  );
   const financedTotal = orderFinancedTotal(order);
 
-  postToLedger({
+  await postToLedger({
     accountId: creditAccount(order.userId),
     direction: "debit",
     amount: financedTotal,
@@ -279,7 +301,7 @@ export function activateOrder(order: Order): Order {
     idempotencyKey: `order:${order.id}:credit`,
     memo: "BNPL credit used",
   });
-  postToLedger({
+  await postToLedger({
     accountId: merchantAccount(order.merchantId),
     direction: "credit",
     amount: merchantAmount,
@@ -290,7 +312,7 @@ export function activateOrder(order: Order): Order {
     memo: "Merchant settlement (pending)",
   });
   if (commission > 0) {
-    postToLedger({
+    await postToLedger({
       accountId: PLATFORM_FEES_ACCOUNT,
       direction: "credit",
       amount: commission,
@@ -304,7 +326,17 @@ export function activateOrder(order: Order): Order {
 
   order.status = "active";
   order.updatedAt = nowIso();
-  store.saveOrder(order);
+  await store.saveOrder(order);
+  if (merchant) {
+    const product = await store.getProduct(order.productId);
+    await notifyOrderCreated(
+      merchant.ownerUserId,
+      order.id,
+      product?.nameFa ?? "",
+      product?.nameEn ?? "",
+      order.totalPrice,
+    );
+  }
   return order;
 }
 
@@ -313,6 +345,7 @@ export type CreateOrderError =
   | "no_credit"
   | "insufficient_credit"
   | "insufficient_wallet"
+  | "merchant_inactive"
   | "invalid_terms";
 
 export class OrderError extends Error {
@@ -340,16 +373,28 @@ export type CreateOrderResult =
   | { kind: "gateway_failed"; order: Order; error: PaymentError }; // compensated: payment_failed, no entries
 
 export async function createBnplOrder(input: CreateOrderInput): Promise<CreateOrderResult> {
-  const product = store.getProduct(input.productId);
+  const product = await store.getProduct(input.productId);
   if (!product || !product.active) throw new OrderError("product_not_found");
 
-  const user = store.findUserById(input.userId);
-  const application = store.getCreditApplicationByUser(input.userId);
+  const user = await store.findUserById(input.userId);
+  const application = await store.getCreditApplicationByUser(input.userId);
   if (!user?.creditLimit || application?.status !== "approved") throw new OrderError("no_credit");
 
   if (![3, 6, 12].includes(input.months) || input.downPaymentPercent < 10 || input.downPaymentPercent > 50) {
     throw new OrderError("invalid_terms");
   }
+
+  // Phase 6 gate: the merchant's subscription is evaluated LAZILY
+  // here (auto-renew may charge, or the status flips to expired), and
+  // an expired merchant cannot sell on credit — the customer gets a
+  // clear, localised error instead of a half-created order.
+  const merchantSub = await evaluateSubscription(product.merchantId, new Date());
+  if (!merchantSub || merchantSub.status !== "active") {
+    throw new OrderError("merchant_inactive");
+  }
+  // Snapshot the plan's commission onto the order: it prices THIS
+  // order's split forever, whatever the merchant's plan becomes later.
+  const commissionPercent = await getEffectiveCommissionPercent(product.merchantId);
 
   const schedule = buildSchedule({
     principal: product.price,
@@ -358,12 +403,12 @@ export async function createBnplOrder(input: CreateOrderInput): Promise<CreateOr
   });
   const financedTotal = schedule.financedTotal;
 
-  const orders = store.listOrdersByUser(input.userId);
+  const orders = await store.listOrdersByUser(input.userId);
   if (financedTotal > availableCredit(user.creditLimit, orders)) {
     throw new OrderError("insufficient_credit");
   }
 
-  if (input.payMethod === "wallet" && getWalletBalance(input.userId) < schedule.downPayment) {
+  if (input.payMethod === "wallet" && (await getWalletBalance(input.userId)) < schedule.downPayment) {
     throw new OrderError("insufficient_wallet");
   }
 
@@ -378,6 +423,7 @@ export async function createBnplOrder(input: CreateOrderInput): Promise<CreateOr
     downPaymentPercent: input.downPaymentPercent,
     financedAmount: schedule.financedBase,
     fee: schedule.serviceFee,
+    commissionPercent,
     months: input.months,
     status: "payment_pending",
     schedule: schedule.installments.map((i) => ({
@@ -389,13 +435,13 @@ export async function createBnplOrder(input: CreateOrderInput): Promise<CreateOr
     createdAt: ts,
     updatedAt: ts,
   };
-  store.saveOrder(order);
+  await store.saveOrder(order);
 
   if (input.payMethod === "wallet") {
     // Wallet path: debit the down payment and activate in one step.
     // (Single-threaded in-memory store ⇒ no interleaving between the
     // debit and activation; with Prisma this becomes one transaction.)
-    postToLedger({
+    await postToLedger({
       accountId: walletAccount(input.userId),
       direction: "debit",
       amount: order.downPayment,
@@ -405,7 +451,7 @@ export async function createBnplOrder(input: CreateOrderInput): Promise<CreateOr
       idempotencyKey: `order:${order.id}:wallet-downpayment`,
       memo: "Order down payment from wallet",
     });
-    activateOrder(order);
+    await activateOrder(order);
     return { kind: "active", order };
   }
 
@@ -418,7 +464,7 @@ export async function createBnplOrder(input: CreateOrderInput): Promise<CreateOr
     locale: input.locale,
     idempotencyKey: `order-intent:${order.id}:${randomUUID()}`,
   });
-  store.savePaymentIntent(intent);
+  await store.savePaymentIntent(intent);
   try {
     const { payUrl } = await requestGatewayPayment(intent, input.callbackUrl, `Qestino order ${order.id} down payment`);
     return { kind: "redirect", order, payUrl };
@@ -428,7 +474,7 @@ export async function createBnplOrder(input: CreateOrderInput): Promise<CreateOr
     // order is simply marked payment_failed and can be retried.
     order.status = "payment_failed";
     order.updatedAt = nowIso();
-    store.saveOrder(order);
+    await store.saveOrder(order);
     return { kind: "gateway_failed", order, error: error as PaymentError };
   }
 }
@@ -440,7 +486,7 @@ export async function retryOrderGatewayPayment(input: {
   locale: string;
   callbackUrl: string;
 }): Promise<{ payUrl: string }> {
-  const order = store.getOrder(input.orderId);
+  const order = await store.getOrder(input.orderId);
   if (!order || order.userId !== input.userId) throw new OrderError("product_not_found");
   if (order.status !== "payment_pending" && order.status !== "payment_failed") {
     throw new OrderError("invalid_terms");
@@ -453,19 +499,19 @@ export async function retryOrderGatewayPayment(input: {
     locale: input.locale,
     idempotencyKey: `order-intent:${order.id}:${randomUUID()}`,
   });
-  store.savePaymentIntent(intent);
+  await store.savePaymentIntent(intent);
   try {
     const { payUrl } = await requestGatewayPayment(intent, input.callbackUrl, `Qestino order ${order.id} down payment (retry)`);
     if (order.status === "payment_failed") {
       order.status = "payment_pending";
       order.updatedAt = nowIso();
-      store.saveOrder(order);
+      await store.saveOrder(order);
     }
     return { payUrl };
   } catch (error) {
     order.status = "payment_failed";
     order.updatedAt = nowIso();
-    store.saveOrder(order);
+    await store.saveOrder(order);
     throw error;
   }
 }
@@ -491,8 +537,8 @@ export class InstallmentError extends Error {
   }
 }
 
-function findOrderAndInstallment(orderId: string, userId: string, index: number): { order: Order; inst: OrderInstallment } {
-  const order = store.getOrder(orderId);
+async function findOrderAndInstallment(orderId: string, userId: string, index: number): Promise<{ order: Order; inst: OrderInstallment }> {
+  const order = await store.getOrder(orderId);
   if (!order || order.userId !== userId) throw new InstallmentError("order_not_found");
   const inst = order.schedule.find((i) => i.index === index);
   if (!inst) throw new InstallmentError("installment_not_found");
@@ -517,11 +563,11 @@ function findOrderAndInstallment(orderId: string, userId: string, index: number)
  * Idempotent: an already-paid installment is a no-op, and every posting
  * key is refused by the ledger on replay.
  */
-export function settleInstallment(
+export async function settleInstallment(
   order: Order,
   inst: OrderInstallment,
   input: { method: "wallet" | "gateway" | "payoff"; asOf: Date; walletDebit: boolean },
-): { applied: boolean; penalty: number; total: number } {
+): Promise<{ applied: boolean; penalty: number; total: number }> {
   if (inst.status === "paid") {
     return { applied: false, penalty: inst.penaltyPaid ?? 0, total: inst.paidAmount ?? inst.amount };
   }
@@ -529,7 +575,7 @@ export function settleInstallment(
   const total = inst.amount + penalty;
 
   if (input.walletDebit) {
-    postToLedger({
+    await postToLedger({
       accountId: walletAccount(order.userId),
       direction: "debit",
       amount: total,
@@ -540,7 +586,7 @@ export function settleInstallment(
       memo: "Installment payment from wallet",
     });
   }
-  postToLedger({
+  await postToLedger({
     accountId: creditAccount(order.userId),
     direction: "credit",
     amount: inst.amount,
@@ -551,7 +597,7 @@ export function settleInstallment(
     memo: "Installment repayment",
   });
   if (penalty > 0) {
-    postToLedger({
+    await postToLedger({
       accountId: PLATFORM_FEES_ACCOUNT,
       direction: "credit",
       amount: penalty,
@@ -570,25 +616,25 @@ export function settleInstallment(
   inst.paidMethod = input.method;
   if (isFullyPaid(order)) order.status = "completed";
   order.updatedAt = nowIso();
-  store.saveOrder(order);
+  await store.saveOrder(order);
   return { applied: true, penalty, total };
 }
 
 /** Pay one installment from the wallet. Double payment → already_paid (409 at the route). */
-export function payInstallmentFromWallet(input: {
+export async function payInstallmentFromWallet(input: {
   orderId: string;
   userId: string;
   index: number;
   asOf?: Date;
-}): { order: Order; penalty: number; total: number } {
-  const { order, inst } = findOrderAndInstallment(input.orderId, input.userId, input.index);
+}): Promise<{ order: Order; penalty: number; total: number }> {
+  const { order, inst } = await findOrderAndInstallment(input.orderId, input.userId, input.index);
   if (inst.status === "paid") throw new InstallmentError("already_paid");
   if (order.status !== "active") throw new InstallmentError("order_not_active");
   const asOf = input.asOf ?? new Date();
   const total = inst.amount + installmentPenalty(inst, asOf);
   // Balance is checked BEFORE any posting: a rejected payment writes nothing.
-  if (getWalletBalance(input.userId) < total) throw new InstallmentError("insufficient_wallet");
-  const result = settleInstallment(order, inst, { method: "wallet", asOf, walletDebit: true });
+  if ((await getWalletBalance(input.userId)) < total) throw new InstallmentError("insufficient_wallet");
+  const result = await settleInstallment(order, inst, { method: "wallet", asOf, walletDebit: true });
   return { order, penalty: result.penalty, total: result.total };
 }
 
@@ -605,7 +651,7 @@ export async function initiateInstallmentGatewayPayment(input: {
   callbackUrl: string;
   asOf?: Date;
 }): Promise<{ kind: "redirect"; payUrl: string; intent: PaymentIntent } | { kind: "already_paid" }> {
-  const { order, inst } = findOrderAndInstallment(input.orderId, input.userId, input.index);
+  const { order, inst } = await findOrderAndInstallment(input.orderId, input.userId, input.index);
   if (inst.status === "paid") return { kind: "already_paid" };
   if (order.status !== "active") throw new InstallmentError("order_not_active");
   const asOf = input.asOf ?? new Date();
@@ -619,7 +665,7 @@ export async function initiateInstallmentGatewayPayment(input: {
     idempotencyKey: `inst-intent:${order.id}:${inst.index}:${randomUUID()}`,
     installmentIndex: inst.index,
   });
-  store.savePaymentIntent(intent);
+  await store.savePaymentIntent(intent);
   const { payUrl } = await requestGatewayPayment(intent, input.callbackUrl, `Qestino installment ${inst.index} for order ${order.id}`);
   return { kind: "redirect", payUrl, intent };
 }
@@ -630,12 +676,12 @@ export async function initiateInstallmentGatewayPayment(input: {
  * installments carry one; future installments get no extra charge and
  * no fee rebate (see payoffTotal in lib/orders).
  */
-export function applyPayoffSettlement(order: Order, asOf: Date): { total: number; penaltyTotal: number } {
+export async function applyPayoffSettlement(order: Order, asOf: Date): Promise<{ total: number; penaltyTotal: number }> {
   let total = 0;
   let penaltyTotal = 0;
   for (const inst of order.schedule) {
     if (inst.status === "paid") continue;
-    const result = settleInstallment(order, inst, { method: "payoff", asOf, walletDebit: false });
+    const result = await settleInstallment(order, inst, { method: "payoff", asOf, walletDebit: false });
     total += result.total;
     penaltyTotal += result.penalty;
   }
@@ -643,19 +689,19 @@ export function applyPayoffSettlement(order: Order, asOf: Date): { total: number
 }
 
 /** Pay off a whole order early from the wallet: ONE aggregate wallet debit + per-installment settlement. */
-export function payoffOrderFromWallet(input: {
+export async function payoffOrderFromWallet(input: {
   orderId: string;
   userId: string;
   asOf?: Date;
-}): { order: Order; total: number; penaltyTotal: number } {
-  const order = store.getOrder(input.orderId);
+}): Promise<{ order: Order; total: number; penaltyTotal: number }> {
+  const order = await store.getOrder(input.orderId);
   if (!order || order.userId !== input.userId) throw new InstallmentError("order_not_found");
   if (order.status === "completed") throw new InstallmentError("already_completed");
   if (order.status !== "active") throw new InstallmentError("order_not_active");
   const asOf = input.asOf ?? new Date();
   const total = payoffTotal(order, asOf);
-  if (getWalletBalance(input.userId) < total) throw new InstallmentError("insufficient_wallet");
-  postToLedger({
+  if ((await getWalletBalance(input.userId)) < total) throw new InstallmentError("insufficient_wallet");
+  await postToLedger({
     accountId: walletAccount(input.userId),
     direction: "debit",
     amount: total,
@@ -665,7 +711,7 @@ export function payoffOrderFromWallet(input: {
     idempotencyKey: `payoff:${order.id}:wallet`,
     memo: "Early payoff from wallet",
   });
-  const { penaltyTotal } = applyPayoffSettlement(order, asOf);
+  const { penaltyTotal } = await applyPayoffSettlement(order, asOf);
   return { order, total, penaltyTotal };
 }
 
@@ -677,7 +723,7 @@ export async function initiateOrderPayoffGateway(input: {
   callbackUrl: string;
   asOf?: Date;
 }): Promise<{ payUrl: string; intent: PaymentIntent; total: number }> {
-  const order = store.getOrder(input.orderId);
+  const order = await store.getOrder(input.orderId);
   if (!order || order.userId !== input.userId) throw new InstallmentError("order_not_found");
   if (order.status === "completed") throw new InstallmentError("already_completed");
   if (order.status !== "active") throw new InstallmentError("order_not_active");
@@ -691,20 +737,93 @@ export async function initiateOrderPayoffGateway(input: {
     locale: input.locale,
     idempotencyKey: `payoff-intent:${order.id}:${randomUUID()}`,
   });
-  store.savePaymentIntent(intent);
+  await store.savePaymentIntent(intent);
   const { payUrl } = await requestGatewayPayment(intent, input.callbackUrl, `Qestino early payoff for order ${order.id}`);
   return { payUrl, intent, total };
 }
 
+/* ------------------------------------------------------------------ */
+/* Phase 6: subscription purchase / plan change via the gateway        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Start a gateway payment for a subscription purchase. The merchant
+ * owner is the payer; the intent carries merchantId (refId) + planId,
+ * and the shared callback applies the purchase exactly once
+ * (applySubscriptionPurchaseFromIntent).
+ */
+export async function initiateSubscriptionGatewayPurchase(input: {
+  merchantId: string;
+  planId: string;
+  locale: string;
+  callbackUrl: string;
+}): Promise<{ payUrl: string; intent: PaymentIntent }> {
+  const merchant = await store.getMerchant(input.merchantId);
+  if (!merchant) throw new SubscriptionError("merchant_not_found");
+  const plan = await store.getPlan(input.planId);
+  if (!plan) throw new SubscriptionError("plan_not_found");
+  if (!plan.active) throw new SubscriptionError("plan_inactive");
+  await assertPurchasable(input.merchantId, new Date());
+  const intent = newIntent({
+    userId: merchant.ownerUserId,
+    purpose: "subscription_purchase",
+    refId: input.merchantId,
+    amount: plan.price,
+    locale: input.locale,
+    idempotencyKey: `subscription-intent:${input.merchantId}:${randomUUID()}`,
+    planId: plan.id,
+  });
+  await store.savePaymentIntent(intent);
+  const { payUrl } = await requestGatewayPayment(intent, input.callbackUrl, `Qestino subscription ${plan.nameEn}`);
+  return { payUrl, intent };
+}
+
+/**
+ * Start a gateway payment for a pro-rated plan change. The quote is
+ * captured on the intent; the callback applies exactly that quote.
+ * A zero-charge change never reaches here — the route applies it
+ * immediately (see applyZeroChargeChange).
+ */
+export async function initiateSubscriptionChangeGateway(input: {
+  merchantId: string;
+  planId: string;
+  locale: string;
+  callbackUrl: string;
+}): Promise<{ payUrl: string; intent: PaymentIntent; charge: number }> {
+  const merchant = await store.getMerchant(input.merchantId);
+  if (!merchant) throw new SubscriptionError("merchant_not_found");
+  const plan = await store.getPlan(input.planId);
+  if (!plan) throw new SubscriptionError("plan_not_found");
+  if (!plan.active) throw new SubscriptionError("plan_inactive");
+  const sub = await evaluateSubscription(input.merchantId, new Date());
+  if (!sub) throw new SubscriptionError("no_subscription");
+  if (sub.status !== "active") throw new SubscriptionError("subscription_inactive");
+  if (sub.planId === plan.id) throw new SubscriptionError("same_plan");
+  const quote = previewPlanChange(sub, plan, new Date());
+  const intent = newIntent({
+    userId: merchant.ownerUserId,
+    purpose: "subscription_change",
+    refId: input.merchantId,
+    amount: quote.charge,
+    locale: input.locale,
+    idempotencyKey: `subchange-intent:${input.merchantId}:${randomUUID()}`,
+    planId: plan.id,
+  });
+  intent.changeQuote = { unusedCredit: quote.unusedCredit, charge: quote.charge, excessCredit: quote.excessCredit };
+  await store.savePaymentIntent(intent);
+  const { payUrl } = await requestGatewayPayment(intent, input.callbackUrl, `Qestino plan change to ${plan.nameEn}`);
+  return { payUrl, intent, charge: quote.charge };
+}
+
 /** Pay a pending/failed order's down payment from the wallet instead. */
-export function payOrderFromWallet(input: { orderId: string; userId: string }): Order {
-  const order = store.getOrder(input.orderId);
+export async function payOrderFromWallet(input: { orderId: string; userId: string }): Promise<Order> {
+  const order = await store.getOrder(input.orderId);
   if (!order || order.userId !== input.userId) throw new OrderError("product_not_found");
   if (order.status !== "payment_pending" && order.status !== "payment_failed") {
     throw new OrderError("invalid_terms");
   }
-  if (getWalletBalance(input.userId) < order.downPayment) throw new OrderError("insufficient_wallet");
-  postToLedger({
+  if ((await getWalletBalance(input.userId)) < order.downPayment) throw new OrderError("insufficient_wallet");
+  await postToLedger({
     accountId: walletAccount(input.userId),
     direction: "debit",
     amount: order.downPayment,
@@ -714,5 +833,5 @@ export function payOrderFromWallet(input: { orderId: string; userId: string }): 
     idempotencyKey: `order:${order.id}:wallet-downpayment`,
     memo: "Order down payment from wallet",
   });
-  return activateOrder(order);
+  return await activateOrder(order);
 }

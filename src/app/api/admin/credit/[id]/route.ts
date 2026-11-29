@@ -12,13 +12,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireApiRole("admin");
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const app = store.getCreditApplication(id);
+  const app = await store.getCreditApplication(id);
   if (!app) return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (canTransition(app.status, "under_review")) {
     app.status = "under_review";
-    touch(app);
+    await touch(app);
   }
-  const user = store.findUserById(app.userId);
+  const user = await store.findUserById(app.userId);
   return NextResponse.json({
     application: serializeApplication(app),
     userCreditLimit: user?.creditLimit ?? null,

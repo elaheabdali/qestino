@@ -9,9 +9,9 @@ import { store } from "@/server/store";
 export async function GET() {
   const auth = await requireApiRole("merchant");
   if ("response" in auth) return auth.response;
-  const merchant = ownMerchant(auth.session.userId);
+  const merchant = await ownMerchant(auth.session.userId);
   if (!merchant) return NextResponse.json({ error: "merchant_not_found" }, { status: 404 });
-  return NextResponse.json({ payouts: store.listPayoutRequests(merchant.id) });
+  return NextResponse.json({ payouts: await store.listPayoutRequests(merchant.id) });
 }
 
 const bodySchema = z.object({ amount: z.number().int().positive() });
@@ -20,12 +20,12 @@ const bodySchema = z.object({ amount: z.number().int().positive() });
 export async function POST(req: Request) {
   const auth = await requireApiRole("merchant");
   if ("response" in auth) return auth.response;
-  const merchant = ownMerchant(auth.session.userId);
+  const merchant = await ownMerchant(auth.session.userId);
   if (!merchant) return NextResponse.json({ error: "merchant_not_found" }, { status: 404 });
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
   try {
-    const payout = requestPayout({ merchantId: merchant.id, amount: parsed.data.amount });
+    const payout = await requestPayout({ merchantId: merchant.id, amount: parsed.data.amount });
     return NextResponse.json({ payout }, { status: 201 });
   } catch (error) {
     const mapped = settlementErrorResponse(error);

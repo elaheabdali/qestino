@@ -8,8 +8,8 @@ import { store } from "@/server/store";
 export async function GET() {
   const auth = await requireApiRole("merchant");
   if ("response" in auth) return auth.response;
-  const merchant = ownMerchant(auth.session.userId);
+  const merchant = await ownMerchant(auth.session.userId);
   if (!merchant) return NextResponse.json({ error: "merchant_not_found" }, { status: 404 });
-  const own = store.listOrders().filter((o) => o.merchantId === merchant.id);
+  const own = (await store.listOrders()).filter((o) => o.merchantId === merchant.id);
   return csvResponse("qestino-my-orders.csv", ordersToCsv(own));
 }

@@ -6,5 +6,5 @@ import { store } from "@/server/store";
 export async function GET() {
   const auth = await requireApiRole("admin");
   if ("response" in auth) return auth.response;
-  return NextResponse.json({ payouts: store.listPayoutRequests() });
+  return NextResponse.json({ payouts: await store.listPayoutRequests() });
 }

@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   }
-  const user = verifyOtp(parsed.data.phone, parsed.data.code);
+  const user = await verifyOtp(parsed.data.phone, parsed.data.code);
   if (!user) {
     return NextResponse.json({ error: "invalid_or_expired_code" }, { status: 401 });
   }

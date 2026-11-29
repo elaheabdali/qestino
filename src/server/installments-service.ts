@@ -36,12 +36,12 @@ export interface InstallmentRow {
   daysUntilDue: number;
 }
 
-function toRow(order: Order, installment: OrderInstallment, asOf: Date): InstallmentRow {
+async function toRow(order: Order, installment: OrderInstallment, asOf: Date): Promise<InstallmentRow> {
   return {
     order,
     installment,
-    product: store.getProduct(order.productId),
-    merchant: store.getMerchant(order.merchantId),
+    product: await store.getProduct(order.productId),
+    merchant: await store.getMerchant(order.merchantId),
     state: deriveInstallmentState(installment, asOf),
     penalty: installmentPenalty(installment, asOf),
     daysUntilDue: daysUntilDue(installment, asOf),
@@ -52,13 +52,13 @@ function toRow(order: Order, installment: OrderInstallment, asOf: Date): Install
  * Every installment of the user's active and completed orders,
  * sorted by due date (paid ones keep their chronological place).
  */
-export function listInstallmentRows(userId: string, asOf: Date = new Date()): InstallmentRow[] {
-  const orders = store
-    .listOrdersByUser(userId)
-    .filter((o) => o.status === "active" || o.status === "completed");
+export async function listInstallmentRows(userId: string, asOf: Date = new Date()): Promise<InstallmentRow[]> {
+  const orders = (await store.listOrdersByUser(userId)).filter(
+    (o) => o.status === "active" || o.status === "completed",
+  );
   const rows: InstallmentRow[] = [];
   for (const order of orders) {
-    for (const inst of order.schedule) rows.push(toRow(order, inst, asOf));
+    for (const inst of order.schedule) rows.push(await toRow(order, inst, asOf));
   }
   return rows.sort((a, b) => a.installment.dueDate.localeCompare(b.installment.dueDate));
 }
@@ -76,8 +76,8 @@ export interface InstallmentsSummary {
   totalPaid: number;
 }
 
-export function getInstallmentsSummary(userId: string, asOf: Date = new Date()): InstallmentsSummary {
-  const rows = listInstallmentRows(userId, asOf);
+export async function getInstallmentsSummary(userId: string, asOf: Date = new Date()): Promise<InstallmentsSummary> {
+  const rows = await listInstallmentRows(userId, asOf);
   let totalOutstanding = 0;
   let overdueAmount = 0;
   let overduePenalty = 0;
@@ -115,10 +115,9 @@ export function getPayoffQuote(order: Order, asOf: Date = new Date()): { total: 
  * Wallet debits are not repeated here — they already appear, in full,
  * on the wallet page.
  */
-export function getPaymentHistory(userId: string): LedgerEntry[] {
-  const orderIds = new Set(store.listOrdersByUser(userId).map((o) => o.id));
-  return store
-    .listLedgerEntries()
+export async function getPaymentHistory(userId: string): Promise<LedgerEntry[]> {
+  const orderIds = new Set((await store.listOrdersByUser(userId)).map((o) => o.id));
+  return (await store.listLedgerEntries())
     .filter(
       (e) =>
         (e.refType === "installment" && e.accountId === creditAccount(userId)) ||

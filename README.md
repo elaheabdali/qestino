@@ -1,6 +1,73 @@
 # Qestino (قسطینو)
 
-**Buy now, pay in installments.** Qestino is a BNPL (buy-now-pay-later) credit platform for the Iranian market: customers get shopping credit and a transparent installment schedule, merchants sell on credit and receive settlements, and admins review credit applications and reconcile the money. This repository currently contains **Phases 1–5** (foundation + credit applications + ledger/wallet/BNPL checkout + installments panel + merchant/admin operations) — see the roadmap below.
+**Buy now, pay in installments.** Qestino is a BNPL (buy-now-pay-later) credit platform for the Iranian market: customers get shopping credit and a transparent installment schedule, merchants sell on credit and receive settlements, and admins review credit applications and reconcile the money.
+
+> **One-line pitch:** a complete installment-credit platform — OTP onboarding with a real Iranian national-code checksum, a derived-balance ledger that reconciles itself, lazy overdue/penalty derivation, pro-rated merchant subscriptions, SSE notifications, AI document extraction, and a Prisma/Postgres adapter behind the same store interface the in-memory test store implements.
+
+## Live demo
+
+**Live demo: (added after deploy)**
+
+## Demo accounts
+
+Seeded demo users (the same seed runs in the in-memory store and in Postgres):
+
+| Role | Phone | Panel |
+|---|---|---|
+| Customer | `09120000001` | `/fa/dashboard` |
+| Merchant | `09120000002` | `/fa/merchant` |
+| Admin | `09120000003` | `/fa/admin` |
+
+**How login works in the demo:** there is no password. Enter the phone on `/fa/login`, and because `DEMO_OTP=true` the 5-digit one-time code is shown on the login page itself in a labelled “Demo code” box (in production the same flow sends the code by SMS and the box disappears — see *Auth* below). Every other rule is real: codes are HMAC-hashed at rest, expire in 2 minutes, and are rate-limited.
+
+## Features by role
+
+**Customer**
+- OTP login; 4-step credit application wizard (per-step Zod validation, draft auto-save/resume, document upload with national-card square crop, optional AI extraction of the card with checksum-validated, user-confirmed prefill)
+- Wallet with gateway top-up (Zarinpal sandbox or the in-app mock gateway), full transaction history
+- BNPL shop and checkout: live installment schedule from the real engine before committing, down payment by wallet or gateway, failed-payment recovery that consumes no credit
+- Installments panel: derived overdue state and live late penalties (never stored), pay per installment or early-payoff a whole order, credit released automatically as installments settle
+
+**Merchant**
+- Storefront orders with the commission rate **snapshotted at purchase time** from the active subscription plan
+- Settlements: share booked pending at sale, recognised when an admin settles; payouts requested against the derived settled balance and decided exactly once
+- Subscriptions: three plans, lazy expiry and auto-renewal (no cron), mid-period plan changes with integer-Toman pro-rating that never moves the period end
+- Real-time notifications (SSE) for orders, settlements, payouts, refunds and subscription events
+
+**Admin**
+- Credit review queue with a suggested limit of `min(requested, 6 × monthly income)`; rejection requires a reason
+- Settlement batches, payout decisions, order refunds (paid penalties explicitly not refunded; pending shares voided, settled shares clawed back)
+- A generic DataTable (sorting, pagination, selection, bulk actions) with real CSV exports
+- A reconciliation page that replays the posting rules over the ledger and flags any disagreement
+
+## Architecture highlights
+
+- **The ledger is the only source of truth for money.** Balances are *derived* (`Σ settled credits − Σ settled debits`), never stored; postings are append-only with deterministic idempotency keys, enforced in Postgres by a unique constraint.
+- **Lateness is a derivation, not a state.** Overdue status, accrued penalties, subscription expiry and credit usage are all computed lazily at read time from stored facts — no sweeps, no cron, nothing that can drift.
+- **One async `DataStore`, two adapters.** The in-memory store (tests, offline demo) and the Prisma + Postgres (Neon) adapter implement the same contract; the app selects Postgres when `DATABASE_URL` is set and never loads Prisma otherwise. Money crosses the adapter boundary as `BigInt`.
+- **Payments behind one provider interface** — Zarinpal sandbox (with the Rial↔Toman conversion isolated inside the provider) and a mock gateway that returns through the *same* callback route, so failure/replay paths are exercised identically offline. A verified intent is applied at most once.
+- **Pro-rating is a pure function** shared by the quote the merchant confirms and the posting path that charges it; a gateway plan change applies the quote captured on the intent, never a recomputation.
+
+## Testing
+
+| Suite | What | Result |
+|---|---|---|
+| Vitest + React Testing Library | Engine, ledger, orders, subscriptions, notifications, AI client, server services, components — **116 tests** | **116/116 passing** |
+| Playwright (Chromium) | 8 end-to-end specs + 2 auth setup steps against the **production build** in memory mode: landing + calculator, theme/locale switch, UI OTP login, role guard, and one serial money journey (credit wizard → admin approval → mock-gateway wallet top-up → BNPL purchase with wallet down payment → first installment paid) | **10/10 passing** |
+
+Run them with `npm run test` and `npm run test:e2e`. The E2E suite has already paid for itself: it caught a real intermittent page crash (an unclamped animation frame in the money `CountUp` could render a negative amount and trip the money formatter's assertion) — fixed in the component, with a unit regression test; see Phase 7b below.
+
+## Performance (measured, local production build)
+
+First Load JS, measured as the sum of the JS chunks referenced by each route's initial HTML in the production build (shared + route-specific chunks):
+
+| Route | JS chunks | Raw | Gzip |
+|---|---|---|---|
+| `/fa` (landing) | 12 | 779 kB | 244 kB |
+| `/fa/shop` | 12 | 773 kB | 242 kB |
+| `/fa/dashboard` | 13 | 778 kB | 244 kB |
+
+Lighthouse (performance category, mobile emulation) against the same local production build: **score 69**, LCP 3.1 s, CLS 0, TBT 1,340 ms, FCP 0.9 s. Environment caveats, stated plainly: the audit ran on a small shared-CPU sandbox VM with the app server and Chrome competing for the same cores, and the sandbox cannot reach Google Fonts, so text rendered in fallback system fonts. Treat these as a local baseline — the meaningful Lighthouse number is the one measured on the live deployment after Phase 7c.
 
 ## Phase 1 scope
 
@@ -55,7 +122,7 @@ Flow: `POST /api/auth/request-otp` → a 5-digit code is generated, stored **has
 
 **Role guard:** each panel (`/[locale]/dashboard`, `/[locale]/merchant`, `/[locale]/admin`) is protected by a layout-level server guard (`src/server/guard.ts`): unauthenticated users are redirected to login, and a signed-in user opening another role’s panel is redirected to their own. The guard lives in layouts (Node runtime) rather than middleware because the HMAC session verification uses Node crypto.
 
-**Persistence:** Phase 1 uses an in-memory store behind a clean `DataStore` interface (`src/server/store.ts`). A Prisma + Postgres (Neon) implementation will replace it in a later phase without changing routes or UI.
+**Persistence:** The app runs behind a clean async `DataStore` interface (`src/server/store.ts`) with two implementations: the original in-memory store (tests, offline demo) and a Prisma + Postgres (Neon) adapter selected automatically when `DATABASE_URL` is set — see Phase 7a below. Routes and UI never changed when the database arrived; only call sites gained `await`.
 
 ## Phase 2: Credit applications
 
@@ -120,6 +187,47 @@ Before any payment this equals the financed total of active orders (a schedule s
 
 **DataTable + CSV.** One typed, generic `DataTable` component (client sorting, pagination with selectable page size, row selection with a bulk-action bar, empty state, loading skeleton, optional URL-synced sort/page) powers the admin orders table (with a bulk "settle merchant share for selected orders" action), the merchant orders table and the admin ledger explorer (account-type / ref-type / status / date-range filters). Exports are real data, not display: UTF-8 BOM for Excel, stable English header keys, raw integer Toman, ISO dates plus a Jalali column for orders — `GET /api/admin/export/orders|ledger` for admins, `GET /api/merchant/export/orders` scoped to the merchant's own orders.
 
+## Phase 6: Merchant subscriptions, real-time notifications (SSE), AI document extraction
+
+**Subscription model.** Merchants subscribe to a plan — Starter 490,000 Toman/mo at 6% commission, Pro 1,490,000 at 4%, Business 3,900,000 at 2.5% — administered at `/admin/plans` (price, names, commission, active flag) and managed by the merchant at `/merchant/subscription`. There is **no cron and no stored "current period" job**: expiry and renewal are *lazy*. A single `evaluateSubscription(merchantId, now)` runs on every merchant-panel read, admin list and checkout; all time-dependent functions take an explicit `now`, which is what makes the whole lifecycle unit-testable without fake timers. If an active subscription's period has ended (periods are half-open `[start, end)`), it either **auto-renews** — the plan price is charged against the merchant's derived settled balance under the idempotency key `subscription:<id>:renew:<oldPeriodEnd>`, the period extends from `max(oldEnd, now)` by 30 days, and the merchant is notified — or it flips to `expired` (also notified, exactly once). Checkout is **blocked** for a merchant whose subscription is expired at purchase time, with a localized error for the customer and a banner in the merchant panel.
+
+**Pro-rating (plan change mid-period).** Changing plans never moves `periodEnd`. The unused part of the current period is credited at the price actually paid: `unusedCredit = floor(lastPricePaid × remainingDays / totalDays)` in whole UTC days, all integer Toman. `charge = max(0, newPrice − unusedCredit)` is debited (refType `subscription`); when the new plan is cheaper, the excess `unusedCredit − newPrice` is posted back as a settled **credit** (refType `subscription_credit`) instead of being silently kept. The merchant sees this exact quote — computed server-side by the same pure function (`src/lib/subscriptions.ts`) the posting path uses — before confirming. Purchases and changes can also go through the gateway: they reuse `PaymentIntent` with the purposes `subscription_purchase` / `subscription_change`, and a gateway plan change applies **the quote captured on the intent**, never a recomputation at callback time, so the merchant pays what the confirmation screen showed. A zero-charge gateway change applies immediately (there is nothing to pay).
+
+**Commission snapshotting.** A plan change applies to *future* orders only. At purchase, the effective commission percent (from the merchant's active plan; the merchant record is only a fallback for a merchant with no subscription) is **snapshotted onto the order** (`Order.commissionPercent`), and activation plus the reconciliation replay both read the snapshot — history is never repriced. The fractional Business rate is exact in integer Toman: `commissionSplit` rounds the commission to the nearest Toman and gives the remainder to the merchant share, so `commission + merchantAmount === totalPrice` always holds.
+
+**Notifications — why SSE, not WebSockets.** Notifications are strictly one-way (server → client), so the transport is **Server-Sent Events**: it runs over plain HTTP (works on serverless hosts where a long-lived WebSocket upgrade is not guaranteed), the browser's `EventSource` reconnects automatically, and it sits behind a small transport abstraction (`notify()` / `subscribeToNotifications()` in `src/server/notifications.ts`) so the transport can be swapped without touching the flows. **Persisted notification records are the source of truth** — SSE is only a live hint; a client that was offline simply reads the list (`GET /api/notifications`, `POST /api/notifications/read`). Records store both languages (`titleFa/titleEn/bodyFa/bodyEn`) because the reader's locale is unknown when the event fires. `GET /api/notifications/stream` sends the current unread count and the latest notifications immediately, then live events, with a 25-second heartbeat and cleanup on disconnect. Events: credit approved/rejected → customer; order created → merchant owner; settlement batch → merchant; payout approved/rejected → merchant; refund executed → customer + merchant; subscription auto-renewed/expired → merchant. The bell lives in all three panel headers with an animated unread badge.
+
+**AI document extraction.** After uploading a national ID card in the credit wizard, the customer can run **Extract with AI** (`src/server/ai/client.ts`): an OpenAI-compatible chat-completions client (env `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL`, read at call time, 20s timeout, typed `AiUnavailableError`) sends the stored image with a strict prompt demanding JSON `{fullName, nationalId, birthDate}` only. The reply is parsed and validated with Zod, and the extracted `nationalId` must pass the same Iranian checksum as manual entry (Phase 2) — if it fails, that one field is **dropped from the suggestion with a visible warning** rather than shown as fact (field-level honesty). The suggestion is a reviewable card: nothing is written into the form until the user clicks **Apply**, which prefills step 1 and jumps back to it for review. When the env is missing or the provider fails, the endpoint answers `503 { error: "ai_unavailable" }` and the wizard shows a fallback notice — manual entry is never blocked on the AI. Unit tests mock `fetch` for all four contract cases (success, invalid JSON, checksum drop, missing env). Real activation happens at deploy time (Phase 7) by setting the env vars on the host.
+
+## Phase 7a: Prisma + Postgres (Neon) adapter — real persistence
+
+**Why this phase exists.** The in-memory store loses everything on restart — acceptable for unit tests, fatal on serverless, where an instance can be recycled between two requests of the same flow. Phase 7a adds `PrismaDataStore` (`src/server/prisma-store.ts`) implementing the same `DataStore` contract over Postgres, so the deployed app runs on a real Neon database while the tests keep running against memory.
+
+**The interface went async — honestly.** The original `DataStore` was synchronous, and Prisma cannot answer synchronously. A sync facade over an async database (write-behind caches, fire-and-forget queues) would fake exactly the guarantees the interface exists to provide — durability and idempotency — so the interface itself became async in Phase 7a: same methods, same semantics, `Promise` return types, `await` at call sites. `previewPlanChange`/`getPayoffQuote`-style pure functions stayed sync.
+
+**Store selection.** `store.ts` exports the Prisma adapter when `DATABASE_URL` is set to a non-empty value, the in-memory store otherwise. The Prisma module is loaded lazily (dynamic `require` behind the check), so memory-mode runs — including the whole test suite — never load Prisma at all. Seed data lives in `src/server/seed-data.ts`, shared by both adapters, specifically so the adapter and the factory cannot form a runtime import cycle.
+
+**Schema decisions** (`prisma/schema.prisma`, migration `0001_init`):
+- **Money is `BigInt`.** Prisma `Int` is signed 32-bit (~2.1B) — a 100M-Toman credit limit plus aggregate ledger entries can approach that; `BigInt` is exact. The adapter converts `BigInt <-> number` at the boundary, which is lossless for any realistic amount (JS numbers are exact for integers up to 2^53).
+- **Timestamps stay ISO strings** (the domain's format), so lexicographic order equals chronological order and list sorting matches the memory store exactly. The one `Date` in the domain (`User.createdAt`) is a `DateTime`.
+- **Json columns for whole-aggregate payloads** — credit documents + admin decision, the order's installment schedule, a payment intent's plan-change quote, a settlement's entry-id list. They are always read and written with their parent row and never queried by inner fields; modelling them as tables would add joins without adding a single query.
+- **Enums are strings**, character-identical to the domain unions — no mapping layer to drift.
+- **Ledger idempotency is a database guarantee**: `idempotencyKey` has a unique constraint, and the adapter treats a unique violation on that key as an idempotent no-op (a concurrent poster won the race). Honest corollary: **multi-instance concurrency relies on DB unique constraints, not in-process locks** — the service layer's check-then-post is a fast path, the constraint is the guarantee. (The memory store, single-process by definition, keeps its in-process check.)
+
+**Seeding.** The adapter lazily seeds an empty database on first use (memoized per process, race-tolerant), inserting exactly the memory store's seed: 3 demo users, 3 merchants, 10 products, 3 plans, 3 active subscriptions. `npm run db:seed` runs the same function explicitly; `npm run db:migrate` applies migrations (`prisma migrate deploy`).
+
+**Verified end-to-end (Phase 7a).** Migration `0001_init` applied to the real Neon `qestino` project; seed counts confirmed by direct query (users 3, merchants 3, products 10, plans 3, subscriptions 3). A production-server smoke against the Prisma adapter — OTP login → credit approval (100M) → mock-gateway wallet top-up (5,000,000) → BNPL purchase → installment payment → admin settlement (4,608,000) — passed 15/15; after a full server restart the session, the wallet balance (3,128,000), the order and the paid installment were all still there (6/6 persistence checks). The same smoke against memory mode also passes 15/15, and all 115 unit tests stay green on the memory adapter.
+
+## Phase 7b: Playwright E2E, performance measurement, showcase
+
+**Suite design** (`e2e/`, `playwright.config.ts`). The suite runs against the **production build** (`next start`) in memory mode — empty `DATABASE_URL`, `DEMO_OTP=true`, mock payment provider — on a dedicated port, in a single worker, because the specs share one store on purpose: the centrepiece is one serial *money journey* (wizard → approval → top-up → purchase → installment payment) told across four specs. A setup project logs in once per role **through the API** and saves `storageState`; that keeps the OTP rate limit (3 requests / 10 min / phone) unspent, and only the login spec itself spends a UI login. Locators use the real Persian UI strings from `messages/fa.json`. Two environment facts worth knowing: the month buttons in the calculator render their count with Latin digits (`12 ماهه`) because that is how next-intl formats that message, and the suite's base URL must be `localhost`, not `127.0.0.1` — the payment callback redirects to the origin Next reports for the request (`http://localhost:<port>` regardless of the Host header), so the session cookie has to live on that origin.
+
+**The bug the suite caught.** Two specs intermittently landed on the framework's “This page couldn't load” screen. Root cause, reproduced and stack-traced: the money `CountUp` eased its animation with an unclamped progress `p = (t - start) / 700`. A `requestAnimationFrame` timestamp is the *frame's* start time and can predate the `performance.now()` captured as `start`, making `p` slightly negative, the eased display amount slightly negative — and `formatMoney`'s non-negative assertion threw, crashing the page. It only fired when the frame timing lined up (a few ms in one direction or the other), which is exactly the class of bug unit tests with mocked timers did not see and a real browser did. Fix: clamp progress to `[0, 1]` in `CountUp`, plus a unit regression test that feeds a frame timestamp earlier than the start time. Full result after the fix: **10/10 E2E passing, 116/116 unit tests.**
+
+**Performance** was measured, not estimated — per-route First Load JS from the chunks in each route's initial HTML, and a local Lighthouse run; both are reported with their environment caveats in *Performance* at the top of this README.
+
+**Showcase polish.** Per-locale metadata is now generated per locale (title/description/Open Graph/Twitter basics follow the page's language), and the app has an SVG favicon in the brand palette (navy tile, teal wallet, gold coin).
+
 ## The installment engine (`src/lib/`)
 
 Money rule: **amounts are always integer Toman — floats are never used for money.**
@@ -148,6 +256,21 @@ cp .env.example .env.local   # DEMO_OTP=true for the demo login
 npm run dev                  # http://localhost:3000  (redirects to /fa)
 ```
 
+With `DATABASE_URL` empty or unset the app runs on the in-memory store — enough for the full demo and for both test suites. To run against real Postgres (Neon) instead:
+
+```bash
+# .env.local: set DATABASE_URL to the POOLED Neon connection URI
+npm run db:migrate           # prisma migrate deploy
+npm run db:seed              # idempotent — seeds only an empty database
+npm run dev
+```
+
+End-to-end tests (they build and serve the production app themselves, in memory mode, on port 3217):
+
+```bash
+npm run test:e2e             # Playwright — 10 tests
+```
+
 ## Scripts
 
 | Script | What it does |
@@ -155,13 +278,20 @@ npm run dev                  # http://localhost:3000  (redirects to /fa)
 | `npm run dev` | Development server |
 | `npm run build` | Production build |
 | `npm run start` | Serve the production build |
-| `npm run test` | Vitest suite (engine + calculator) |
+| `npm run test` | Vitest suite (116 tests: engine, ledger, services, components) |
+| `npm run test:e2e` | Playwright suite (10 tests against the production build, memory mode) |
 | `npm run typecheck` | `tsc --noEmit` (strict) |
 | `npm run lint` | ESLint (Next core-web-vitals + TypeScript) |
+| `npm run db:migrate` | Apply Prisma migrations to DATABASE_URL (`prisma migrate deploy`) |
+| `npm run db:seed` | Seed an empty database with the demo data (idempotent) |
 
 ## Folder structure
 
 ```
+prisma/              schema.prisma, migrations/0001_init, seed.ts
+playwright.config.ts E2E config (production build, memory mode, port 3217)
+e2e/                 auth.setup.ts (API login -> storageState), public /
+                     auth / journey specs, shared constants
 messages/            fa.json / en.json (next-intl catalogues)
 src/
   app/
@@ -199,7 +329,11 @@ src/
                      machine, credit usage), settlements.ts (merchant
                      finance + refund breakdown) — all with tests;
                      ui-store.ts (Zustand)
-  server/            store.ts (DataStore: + merchants/products, ledger,
+  server/            store.ts (async DataStore interface + in-memory
+                     implementation + adapter factory), prisma-store.ts
+                     (Prisma/Postgres adapter), prisma.ts (lazy client
+                     singleton), seed-data.ts (shared seed for both
+                     adapters), store.ts also: merchants/products, ledger,
                      payment intents, orders, settlements, payout
                      requests), auth.ts (OTP + session),
                      guard.ts, credit.ts (credit service + API role guard),
@@ -209,6 +343,10 @@ src/
                      settlements.ts (settlement/payout/refund service),
                      settlement-http.ts, reconciliation.ts (invariant
                      checker), csv.ts (BOM CSV exports), order-rows.ts,
+                     subscriptions.ts (lazy evaluation, pro-rated plan
+                     changes, gateway application), subscription-http.ts,
+                     notifications.ts (persisted records + SSE bus),
+                     ai/ (OpenAI-compatible extraction client),
                      payments/ (provider interface, Zarinpal sandbox,
                      mock provider, payment/order/installment service)
   test/              Vitest setup
@@ -220,5 +358,7 @@ src/
 - **Phase 3 (done):** Transaction ledger (derived balances, idempotent posting), wallet with gateway top-up, BNPL checkout, payment provider abstraction (Zarinpal sandbox + mock gateway) with failed-payment recovery
 - **Phase 4 (done):** Customer installments panel — derived overdue state and live late penalties (never stored), installment payment from wallet/gateway, credit release by definition, early payoff
 - **Phase 5 (done):** Merchant + admin operations — settlement batches (the ledger's one allowed status mutation), payout requests decided exactly once, refunds with pending-void / settled-clawback branches and penalties excluded, reusable DataTable with CSV export, and an on-demand reconciliation checker that replays the posting rules and flags tampering
-- **Phase 6:** Merchant subscriptions with pro-rating, WebSocket notifications, AI document extraction
-- **Phase 7:** E2E suite, performance measurement, production deploy, demo polish
+- **Phase 6 (done):** Merchant subscriptions with lazy expiry + auto-renew and integer-Toman pro-rating (period end unchanged, commission snapshotted per order), real-time notifications over SSE (persisted records as source of truth), AI national-card extraction with checksum-validated suggestions and a manual-entry fallback
+- **Phase 7a (done):** Prisma + Postgres (Neon) persistence adapter — async DataStore, BigInt money, DB-enforced ledger idempotency, lazy seeding; verified live against Neon incl. restart persistence
+- **Phase 7b (done):** Playwright E2E suite (10/10 against the production build, incl. the full money journey), measured bundle sizes + a local Lighthouse baseline, showcase README, per-locale OG metadata + favicon — and one real bug found by the suite and fixed (unclamped `CountUp` animation frame rendering a negative amount)
+- **Phase 7c:** Production deploy (Vercel + Neon `DATABASE_URL`, real AI env vars) and the live Lighthouse measurement

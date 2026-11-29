@@ -39,7 +39,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "size_mismatch" }, { status: 422 });
   }
 
-  const app = getOrCreateDraft(auth.session);
+  const app = await getOrCreateDraft(auth.session);
   if (app.status !== "draft") {
     return NextResponse.json({ error: "not_editable", status: app.status }, { status: 409 });
   }
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
     uploadedAt: new Date().toISOString(),
   };
   app.documents.push(document);
-  touch(app);
+  await touch(app);
   const meta = {
     id: document.id,
     kind: document.kind,

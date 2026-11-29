@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import type { CreditApplication } from "@/lib/credit";
+import { canTransition, type CreditApplication, type CreditStatus } from "@/lib/credit";
 import { getSession, type Session } from "./auth";
+import { notifyCreditDecision } from "./notifications";
 import { store, type Role } from "./store";
 
 /**
@@ -47,23 +48,81 @@ export function emptyApplication(userId: string, phone: string): CreditApplicati
 }
 
 /** The signed-in customer's application, creating an empty draft on first access. */
-export function getOrCreateDraft(session: Session): CreditApplication {
-  const existing = store.getCreditApplicationByUser(session.userId);
+export async function getOrCreateDraft(session: Session): Promise<CreditApplication> {
+  const existing = await store.getCreditApplicationByUser(session.userId);
   if (existing) return existing;
   const draft = emptyApplication(session.userId, session.phone);
-  store.saveCreditApplication(draft);
+  await store.saveCreditApplication(draft);
   return draft;
 }
 
-export function touch(app: CreditApplication): CreditApplication {
+export async function touch(app: CreditApplication): Promise<CreditApplication> {
   app.updatedAt = new Date().toISOString();
-  store.saveCreditApplication(app);
+  await store.saveCreditApplication(app);
   return app;
 }
 
 /** Public shape for the customer: the full application (documents included). */
 export function serializeApplication(app: CreditApplication) {
   return { ...app, documents: app.documents.map((d) => ({ ...d })) };
+}
+
+export type CreditDecisionError = "not_found" | "invalid_state";
+
+export class CreditDecisionException extends Error {
+  readonly code: CreditDecisionError;
+  constructor(code: CreditDecisionError) {
+    super(code);
+    this.name = "CreditDecisionException";
+    this.code = code;
+  }
+}
+
+/**
+ * Admin decision on an application (Phase 6: moved here from the route
+ * so the flow is testable and the notification lives next to the work).
+ * Approve: status -> approved and the limit lands on the user record.
+ * Reject: a reason is mandatory (enforced by the route's schema).
+ * Either way the customer is notified in the same flow.
+ */
+export async function decideCreditApplication(input: {
+  adminId: string;
+  applicationId: string;
+  action: "approve" | "reject";
+  creditLimit?: number;
+  reason?: string;
+}): Promise<CreditApplication> {
+  const app = await store.getCreditApplication(input.applicationId);
+  if (!app) throw new CreditDecisionException("not_found");
+
+  const target: CreditStatus = input.action === "approve" ? "approved" : "rejected";
+  // A decision straight from the queue (status submitted) passes through
+  // under_review first, so the state machine has no skipped states.
+  if (app.status === "submitted" && canTransition(app.status, "under_review")) {
+    app.status = "under_review";
+  }
+  if (!canTransition(app.status, target)) {
+    throw new CreditDecisionException("invalid_state");
+  }
+
+  app.status = target;
+  app.adminDecision = {
+    creditLimit: input.action === "approve" ? input.creditLimit : undefined,
+    reason: input.action === "reject" ? input.reason : undefined,
+    decidedBy: input.adminId,
+    decidedAt: new Date().toISOString(),
+  };
+  if (input.action === "approve" && input.creditLimit !== undefined) {
+    await store.setUserCreditLimit(app.userId, input.creditLimit);
+  }
+  await touch(app);
+  await notifyCreditDecision(
+    app.userId,
+    app.id,
+    input.action === "approve",
+    input.action === "approve" ? (input.creditLimit ?? 0) : (input.reason ?? ""),
+  );
+  return app;
 }
 
 /** Admin list shape: document payloads stripped, only metadata + count. */

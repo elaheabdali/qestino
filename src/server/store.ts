@@ -1,14 +1,23 @@
 /**
  * DataStore — the persistence boundary for Qestino.
  *
- * Phase 1 ships an in-memory implementation. Later phases replace it with
- * a Prisma + Postgres (Neon) implementation behind this same interface,
- * so routes and UI never change when the database arrives.
+ * Two implementations behind this one async interface:
+ *  - InMemoryStore (below): the original Phase 1 store. Used by the
+ *    unit tests and by any run without DATABASE_URL.
+ *  - PrismaDataStore (src/server/prisma-store.ts): Postgres (Neon) via
+ *    Prisma, selected automatically when DATABASE_URL is set.
+ *
+ * Phase 7a made the interface async — Prisma cannot answer
+ * synchronously, and a sync facade over an async database would have
+ * to fake the guarantees (idempotency, durability) the interface
+ * exists to provide. Method set and semantics are unchanged from the
+ * sync era; call sites simply await.
  */
 
 import type { CreditApplication, CreditStatus } from "@/lib/credit";
 import type { LedgerEntry } from "@/lib/ledger";
 import type { Order } from "@/lib/orders";
+import type { MerchantSubscription, SubscriptionPlan } from "@/lib/subscriptions";
 
 export type Role = "customer" | "merchant" | "admin";
 
@@ -38,7 +47,13 @@ export interface Product {
   active: boolean;
 }
 
-export type PaymentPurpose = "wallet_topup" | "order_downpayment" | "installment_payment" | "order_payoff";
+export type PaymentPurpose =
+  | "wallet_topup"
+  | "order_downpayment"
+  | "installment_payment"
+  | "order_payoff"
+  | "subscription_purchase"
+  | "subscription_change";
 export type PaymentIntentStatus = "initiated" | "verified" | "failed" | "cancelled";
 
 export interface PaymentIntent {
@@ -51,6 +66,10 @@ export interface PaymentIntent {
   refId: string;
   /** installment_payment only: which installment of the order this intent pays. */
   installmentIndex?: number;
+  /** subscription_purchase / subscription_change only: the target plan, and the merchant (in refId). */
+  planId?: string;
+  /** subscription_change only: the pro-rated quote captured at initiation — the callback applies exactly this. */
+  changeQuote?: { unusedCredit: number; charge: number; excessCredit: number };
   amount: number; // integer Toman
   status: PaymentIntentStatus;
   idempotencyKey: string;
@@ -90,6 +109,42 @@ export interface PayoutRequest {
   createdAt: string; // ISO timestamp
 }
 
+/* ------------------------------------------------------------------ */
+/* Phase 6: notifications                                              */
+/* ------------------------------------------------------------------ */
+
+export type NotificationKind =
+  | "credit_approved"
+  | "credit_rejected"
+  | "order_created"
+  | "settlement_created"
+  | "payout_approved"
+  | "payout_rejected"
+  | "subscription_renewed"
+  | "subscription_expired"
+  | "refund_executed";
+
+/**
+ * A persisted notification — the source of truth for the bell UI.
+ * Titles/bodies are stored bilingually (structured payload) because a
+ * notification is data created by server flows, not UI copy: the
+ * reader's locale is only known when it is read, not when it is sent.
+ * The SSE stream is only a live hint on top of these records.
+ */
+export interface Notification {
+  id: string;
+  userId: string;
+  kind: NotificationKind;
+  titleFa: string;
+  titleEn: string;
+  bodyFa: string;
+  bodyEn: string;
+  /** Id of the domain object the notification is about (order, batch, …). */
+  refId?: string;
+  readAt?: string; // ISO timestamp
+  createdAt: string; // ISO timestamp
+}
+
 export interface User {
   id: string;
   phone: string;
@@ -107,80 +162,71 @@ export interface OtpRecord {
 }
 
 export interface DataStore {
-  findUserByPhone(phone: string): User | undefined;
-  findUserById(id: string): User | undefined;
-  setUserCreditLimit(userId: string, creditLimit: number): void;
-  saveOtp(record: OtpRecord): void;
-  getOtp(phone: string): OtpRecord | undefined;
-  deleteOtp(phone: string): void;
+  findUserByPhone(phone: string): Promise<User | undefined>;
+  findUserById(id: string): Promise<User | undefined>;
+  setUserCreditLimit(userId: string, creditLimit: number): Promise<void>;
+  saveOtp(record: OtpRecord): Promise<void>;
+  getOtp(phone: string): Promise<OtpRecord | undefined>;
+  deleteOtp(phone: string): Promise<void>;
   /** Timestamps of recent OTP requests for a phone, for rate limiting. */
-  getOtpRequestTimes(phone: string): number[];
-  addOtpRequestTime(phone: string, at: number): void;
+  getOtpRequestTimes(phone: string): Promise<number[]>;
+  addOtpRequestTime(phone: string, at: number): Promise<void>;
   // Credit applications (Phase 2)
-  saveCreditApplication(app: CreditApplication): void;
-  getCreditApplication(id: string): CreditApplication | undefined;
-  getCreditApplicationByUser(userId: string): CreditApplication | undefined;
-  listCreditApplications(status?: CreditStatus): CreditApplication[];
+  saveCreditApplication(app: CreditApplication): Promise<void>;
+  getCreditApplication(id: string): Promise<CreditApplication | undefined>;
+  getCreditApplicationByUser(userId: string): Promise<CreditApplication | undefined>;
+  listCreditApplications(status?: CreditStatus): Promise<CreditApplication[]>;
   // Catalog (Phase 3)
-  listMerchants(): Merchant[];
-  getMerchant(id: string): Merchant | undefined;
-  listProducts(merchantId?: string): Product[];
-  getProduct(id: string): Product | undefined;
+  listMerchants(): Promise<Merchant[]>;
+  getMerchant(id: string): Promise<Merchant | undefined>;
+  listProducts(merchantId?: string): Promise<Product[]>;
+  getProduct(id: string): Promise<Product | undefined>;
   // Ledger (Phase 3) — append-only; entries are never deleted and their
   // amount/account/direction never change. Phase 5 adds ONE controlled
   // mutation: updateLedgerEntry, used only for the status transitions
   // pending → settled (settlement) and pending → refunded (refund void),
   // plus stamping settlementId.
-  addLedgerEntry(entry: LedgerEntry): void;
-  updateLedgerEntry(entry: LedgerEntry): void;
-  listLedgerEntries(accountId?: string): LedgerEntry[];
-  findLedgerByIdempotencyKey(key: string): LedgerEntry | undefined;
+  addLedgerEntry(entry: LedgerEntry): Promise<void>;
+  updateLedgerEntry(entry: LedgerEntry): Promise<void>;
+  listLedgerEntries(accountId?: string): Promise<LedgerEntry[]>;
+  findLedgerByIdempotencyKey(key: string): Promise<LedgerEntry | undefined>;
   // Settlements + payouts (Phase 5)
-  saveSettlement(settlement: Settlement): void;
-  getSettlement(id: string): Settlement | undefined;
-  listSettlements(merchantId?: string): Settlement[];
-  savePayoutRequest(request: PayoutRequest): void;
-  getPayoutRequest(id: string): PayoutRequest | undefined;
-  listPayoutRequests(merchantId?: string): PayoutRequest[];
+  saveSettlement(settlement: Settlement): Promise<void>;
+  getSettlement(id: string): Promise<Settlement | undefined>;
+  listSettlements(merchantId?: string): Promise<Settlement[]>;
+  savePayoutRequest(request: PayoutRequest): Promise<void>;
+  getPayoutRequest(id: string): Promise<PayoutRequest | undefined>;
+  listPayoutRequests(merchantId?: string): Promise<PayoutRequest[]>;
   // Payment intents (Phase 3)
-  savePaymentIntent(intent: PaymentIntent): void;
-  listPaymentIntents(): PaymentIntent[];
-  getPaymentIntent(id: string): PaymentIntent | undefined;
-  getPaymentIntentByAuthority(authority: string): PaymentIntent | undefined;
-  findPaymentIntentByIdempotencyKey(key: string): PaymentIntent | undefined;
+  savePaymentIntent(intent: PaymentIntent): Promise<void>;
+  listPaymentIntents(): Promise<PaymentIntent[]>;
+  getPaymentIntent(id: string): Promise<PaymentIntent | undefined>;
+  getPaymentIntentByAuthority(authority: string): Promise<PaymentIntent | undefined>;
+  findPaymentIntentByIdempotencyKey(key: string): Promise<PaymentIntent | undefined>;
   // Orders (Phase 3)
-  saveOrder(order: Order): void;
-  getOrder(id: string): Order | undefined;
-  listOrdersByUser(userId: string): Order[];
-  listOrders(): Order[];
+  saveOrder(order: Order): Promise<void>;
+  getOrder(id: string): Promise<Order | undefined>;
+  listOrdersByUser(userId: string): Promise<Order[]>;
+  listOrders(): Promise<Order[]>;
+  // Subscription plans + merchant subscriptions (Phase 6)
+  listPlans(): Promise<SubscriptionPlan[]>;
+  getPlan(id: string): Promise<SubscriptionPlan | undefined>;
+  savePlan(plan: SubscriptionPlan): Promise<void>;
+  getSubscription(merchantId: string): Promise<MerchantSubscription | undefined>;
+  saveSubscription(sub: MerchantSubscription): Promise<void>;
+  listSubscriptions(): Promise<MerchantSubscription[]>;
+  // Notifications (Phase 6)
+  addNotification(notification: Notification): Promise<void>;
+  listNotifications(userId: string): Promise<Notification[]>;
+  /** Mark one notification (by id) or all of the user's as read. Returns how many were newly marked. */
+  markNotificationsRead(userId: string, id?: string): Promise<number>;
+  countUnreadNotifications(userId: string): Promise<number>;
 }
 
-const SEED_MERCHANTS: Merchant[] = [
-  { id: "m_digitech", ownerUserId: "u_merchant", nameFa: "دیجی‌تک", nameEn: "DigiTech", category: "electronics", commissionPercent: 4 },
-  { id: "m_homeplus", ownerUserId: "u_merchant2", nameFa: "خانه‌پلاس", nameEn: "HomePlus", category: "home_appliances", commissionPercent: 5 },
-  { id: "m_modino", ownerUserId: "u_merchant3", nameFa: "مدینو", nameEn: "Modino", category: "fashion", commissionPercent: 6 },
-];
+export { DEMO_USERS, SEED_MERCHANTS, SEED_PLANS, SEED_PRODUCTS, seedSubscriptions } from "./seed-data";
+import { DEMO_USERS, SEED_MERCHANTS, SEED_PLANS, SEED_PRODUCTS, seedSubscriptions } from "./seed-data";
 
-const SEED_PRODUCTS: Product[] = [
-  { id: "p_phone", merchantId: "m_digitech", nameFa: "گوشی هوشمند A۵۴", nameEn: "Smartphone A54", price: 32_500_000, icon: "smartphone", active: true },
-  { id: "p_laptop", merchantId: "m_digitech", nameFa: "لپ‌تاپ ۱۴ اینچی پرو", nameEn: "Pro 14-inch Laptop", price: 58_900_000, icon: "laptop", active: true },
-  { id: "p_headphones", merchantId: "m_digitech", nameFa: "هدفون بی‌سیم نویزگیر", nameEn: "Noise-Cancelling Wireless Headphones", price: 4_800_000, icon: "headphones", active: true },
-  { id: "p_watch", merchantId: "m_digitech", nameFa: "ساعت هوشمند سری ۹", nameEn: "Smartwatch Series 9", price: 9_700_000, icon: "watch", active: true },
-  { id: "p_fridge", merchantId: "m_homeplus", nameFa: "یخچال فریزر ۲۸ فوت", nameEn: "28ft Refrigerator Freezer", price: 74_000_000, icon: "refrigerator", active: true },
-  { id: "p_washer", merchantId: "m_homeplus", nameFa: "ماشین لباسشویی ۹ کیلویی", nameEn: "9kg Washing Machine", price: 41_500_000, icon: "washing", active: true },
-  { id: "p_airfryer", merchantId: "m_homeplus", nameFa: "سرخ‌کن بدون روغن ۵ لیتری", nameEn: "5L Air Fryer", price: 6_300_000, icon: "cooking", active: true },
-  { id: "p_jacket", merchantId: "m_modino", nameFa: "کاپشن چرم طبیعی", nameEn: "Genuine Leather Jacket", price: 5_900_000, icon: "jacket", active: true },
-  { id: "p_sneakers", merchantId: "m_modino", nameFa: "کفش رانینگ ایرزوم", nameEn: "AirZoom Running Sneakers", price: 3_850_000, icon: "footprints", active: true },
-  { id: "p_handbag", merchantId: "m_modino", nameFa: "کیف دستی چرم زنانه", nameEn: "Leather Handbag", price: 2_950_000, icon: "handbag", active: true },
-];
-
-const DEMO_USERS: User[] = [
-  { id: "u_customer", phone: "09120000001", role: "customer", createdAt: new Date(0) },
-  { id: "u_merchant", phone: "09120000002", role: "merchant", createdAt: new Date(0) },
-  { id: "u_admin", phone: "09120000003", role: "admin", createdAt: new Date(0) },
-];
-
-class InMemoryStore implements DataStore {
+export class InMemoryStore implements DataStore {
   private users = new Map<string, User>(DEMO_USERS.map((u) => [u.phone, u]));
   private usersById = new Map<string, User>(DEMO_USERS.map((u) => [u.id, u]));
   private otps = new Map<string, OtpRecord>();
@@ -193,29 +239,32 @@ class InMemoryStore implements DataStore {
   private paymentIntents = new Map<string, PaymentIntent>();
   private paymentIntentByAuthority = new Map<string, string>(); // authority -> intent id
   private orders = new Map<string, Order>();
+  private plans = new Map<string, SubscriptionPlan>(SEED_PLANS.map((p) => [p.id, { ...p }]));
+  private subscriptions = new Map<string, MerchantSubscription>(seedSubscriptions().map((s) => [s.merchantId, s]));
+  private notifications: Notification[] = [];
 
-  findUserByPhone(phone: string): User | undefined {
+  async findUserByPhone(phone: string): Promise<User | undefined> {
     return this.users.get(phone);
   }
-  findUserById(id: string): User | undefined {
+  async findUserById(id: string): Promise<User | undefined> {
     return this.usersById.get(id);
   }
-  setUserCreditLimit(userId: string, creditLimit: number): void {
+  async setUserCreditLimit(userId: string, creditLimit: number): Promise<void> {
     const user = this.usersById.get(userId);
     if (user) user.creditLimit = creditLimit;
   }
-  saveCreditApplication(app: CreditApplication): void {
+  async saveCreditApplication(app: CreditApplication): Promise<void> {
     this.creditApplications.set(app.id, app);
     this.creditApplicationByUser.set(app.userId, app.id);
   }
-  getCreditApplication(id: string): CreditApplication | undefined {
+  async getCreditApplication(id: string): Promise<CreditApplication | undefined> {
     return this.creditApplications.get(id);
   }
-  getCreditApplicationByUser(userId: string): CreditApplication | undefined {
+  async getCreditApplicationByUser(userId: string): Promise<CreditApplication | undefined> {
     const id = this.creditApplicationByUser.get(userId);
     return id ? this.creditApplications.get(id) : undefined;
   }
-  listCreditApplications(status?: CreditStatus): CreditApplication[] {
+  async listCreditApplications(status?: CreditStatus): Promise<CreditApplication[]> {
     const all = [...this.creditApplications.values()];
     const filtered = status ? all.filter((a) => a.status === status) : all;
     // The review queue only shows applications that left the draft state,
@@ -223,105 +272,163 @@ class InMemoryStore implements DataStore {
     const queue = status ? filtered : filtered.filter((a) => a.status !== "draft");
     return queue.sort((a, b) => (b.submittedAt ?? b.updatedAt).localeCompare(a.submittedAt ?? a.updatedAt));
   }
-  listMerchants(): Merchant[] {
+  async listMerchants(): Promise<Merchant[]> {
     return [...SEED_MERCHANTS];
   }
-  getMerchant(id: string): Merchant | undefined {
+  async getMerchant(id: string): Promise<Merchant | undefined> {
     return SEED_MERCHANTS.find((m) => m.id === id);
   }
-  listProducts(merchantId?: string): Product[] {
+  async listProducts(merchantId?: string): Promise<Product[]> {
     return SEED_PRODUCTS.filter((p) => p.active && (!merchantId || p.merchantId === merchantId));
   }
-  getProduct(id: string): Product | undefined {
+  async getProduct(id: string): Promise<Product | undefined> {
     return SEED_PRODUCTS.find((p) => p.id === id);
   }
-  addLedgerEntry(entry: LedgerEntry): void {
+  async addLedgerEntry(entry: LedgerEntry): Promise<void> {
     this.ledgerEntries.push(entry);
   }
-  updateLedgerEntry(entry: LedgerEntry): void {
+  async updateLedgerEntry(entry: LedgerEntry): Promise<void> {
     const idx = this.ledgerEntries.findIndex((e) => e.id === entry.id);
     if (idx >= 0) this.ledgerEntries[idx] = entry;
   }
-  saveSettlement(settlement: Settlement): void {
+  async saveSettlement(settlement: Settlement): Promise<void> {
     this.settlements.set(settlement.id, settlement);
   }
-  getSettlement(id: string): Settlement | undefined {
+  async getSettlement(id: string): Promise<Settlement | undefined> {
     return this.settlements.get(id);
   }
-  listSettlements(merchantId?: string): Settlement[] {
+  async listSettlements(merchantId?: string): Promise<Settlement[]> {
     return [...this.settlements.values()]
       .filter((s) => !merchantId || s.merchantId === merchantId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
-  savePayoutRequest(request: PayoutRequest): void {
+  async savePayoutRequest(request: PayoutRequest): Promise<void> {
     this.payoutRequests.set(request.id, request);
   }
-  getPayoutRequest(id: string): PayoutRequest | undefined {
+  async getPayoutRequest(id: string): Promise<PayoutRequest | undefined> {
     return this.payoutRequests.get(id);
   }
-  listPayoutRequests(merchantId?: string): PayoutRequest[] {
+  async listPayoutRequests(merchantId?: string): Promise<PayoutRequest[]> {
     return [...this.payoutRequests.values()]
       .filter((r) => !merchantId || r.merchantId === merchantId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
-  listLedgerEntries(accountId?: string): LedgerEntry[] {
+  async listLedgerEntries(accountId?: string): Promise<LedgerEntry[]> {
     const all = accountId ? this.ledgerEntries.filter((e) => e.accountId === accountId) : [...this.ledgerEntries];
     return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
-  findLedgerByIdempotencyKey(key: string): LedgerEntry | undefined {
+  async findLedgerByIdempotencyKey(key: string): Promise<LedgerEntry | undefined> {
     return this.ledgerEntries.find((e) => e.idempotencyKey === key);
   }
-  savePaymentIntent(intent: PaymentIntent): void {
+  async savePaymentIntent(intent: PaymentIntent): Promise<void> {
     this.paymentIntents.set(intent.id, intent);
     this.paymentIntentByAuthority.set(intent.authority, intent.id);
   }
-  listPaymentIntents(): PaymentIntent[] {
+  async listPaymentIntents(): Promise<PaymentIntent[]> {
     return [...this.paymentIntents.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
-  getPaymentIntent(id: string): PaymentIntent | undefined {
+  async getPaymentIntent(id: string): Promise<PaymentIntent | undefined> {
     return this.paymentIntents.get(id);
   }
-  getPaymentIntentByAuthority(authority: string): PaymentIntent | undefined {
+  async getPaymentIntentByAuthority(authority: string): Promise<PaymentIntent | undefined> {
     const id = this.paymentIntentByAuthority.get(authority);
     return id ? this.paymentIntents.get(id) : undefined;
   }
-  findPaymentIntentByIdempotencyKey(key: string): PaymentIntent | undefined {
+  async findPaymentIntentByIdempotencyKey(key: string): Promise<PaymentIntent | undefined> {
     return [...this.paymentIntents.values()].find((i) => i.idempotencyKey === key);
   }
-  saveOrder(order: Order): void {
+  async saveOrder(order: Order): Promise<void> {
     this.orders.set(order.id, order);
   }
-  getOrder(id: string): Order | undefined {
+  async getOrder(id: string): Promise<Order | undefined> {
     return this.orders.get(id);
   }
-  listOrdersByUser(userId: string): Order[] {
+  async listOrdersByUser(userId: string): Promise<Order[]> {
     return [...this.orders.values()]
       .filter((o) => o.userId === userId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
-  listOrders(): Order[] {
+  async listOrders(): Promise<Order[]> {
     return [...this.orders.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
-  saveOtp(record: OtpRecord): void {
+  async listPlans(): Promise<SubscriptionPlan[]> {
+    return [...this.plans.values()].map((p) => ({ ...p }));
+  }
+  async getPlan(id: string): Promise<SubscriptionPlan | undefined> {
+    const plan = this.plans.get(id);
+    return plan ? { ...plan } : undefined;
+  }
+  async savePlan(plan: SubscriptionPlan): Promise<void> {
+    this.plans.set(plan.id, { ...plan });
+  }
+  async getSubscription(merchantId: string): Promise<MerchantSubscription | undefined> {
+    const sub = this.subscriptions.get(merchantId);
+    return sub ? { ...sub } : undefined;
+  }
+  async saveSubscription(sub: MerchantSubscription): Promise<void> {
+    this.subscriptions.set(sub.merchantId, { ...sub });
+  }
+  async listSubscriptions(): Promise<MerchantSubscription[]> {
+    return [...this.subscriptions.values()].map((s) => ({ ...s }));
+  }
+  async addNotification(notification: Notification): Promise<void> {
+    this.notifications.push(notification);
+  }
+  async listNotifications(userId: string): Promise<Notification[]> {
+    return this.notifications
+      .filter((n) => n.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((n) => ({ ...n }));
+  }
+  async markNotificationsRead(userId: string, id?: string): Promise<number> {
+    let marked = 0;
+    const at = new Date().toISOString();
+    for (const n of this.notifications) {
+      if (n.userId !== userId || n.readAt) continue;
+      if (id && n.id !== id) continue;
+      n.readAt = at;
+      marked++;
+    }
+    return marked;
+  }
+  async countUnreadNotifications(userId: string): Promise<number> {
+    return this.notifications.filter((n) => n.userId === userId && !n.readAt).length;
+  }
+  async saveOtp(record: OtpRecord): Promise<void> {
     this.otps.set(record.phone, record);
   }
-  getOtp(phone: string): OtpRecord | undefined {
+  async getOtp(phone: string): Promise<OtpRecord | undefined> {
     return this.otps.get(phone);
   }
-  deleteOtp(phone: string): void {
+  async deleteOtp(phone: string): Promise<void> {
     this.otps.delete(phone);
   }
-  getOtpRequestTimes(phone: string): number[] {
+  async getOtpRequestTimes(phone: string): Promise<number[]> {
     return this.otpRequests.get(phone) ?? [];
   }
-  addOtpRequestTime(phone: string, at: number): void {
-    const list = this.getOtpRequestTimes(phone);
+  async addOtpRequestTime(phone: string, at: number): Promise<void> {
+    const list = await this.getOtpRequestTimes(phone);
     list.push(at);
     this.otpRequests.set(phone, list);
   }
 }
 
+/**
+ * Store selection: Postgres (Prisma) when DATABASE_URL is set to a
+ * non-empty value, in-memory otherwise (tests, offline demo). The
+ * Prisma adapter is imported lazily so memory-mode runs — including
+ * the whole unit-test suite — never load Prisma at all.
+ */
+function createStore(): DataStore {
+  if (process.env.DATABASE_URL?.trim()) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { PrismaDataStore } = require("./prisma-store") as typeof import("./prisma-store");
+    return new PrismaDataStore();
+  }
+  return new InMemoryStore();
+}
+
 // Singleton across hot reloads in dev.
 const globalForStore = globalThis as unknown as { qestinoStore?: DataStore };
-export const store: DataStore = globalForStore.qestinoStore ?? new InMemoryStore();
+export const store: DataStore = globalForStore.qestinoStore ?? createStore();
 globalForStore.qestinoStore = store;

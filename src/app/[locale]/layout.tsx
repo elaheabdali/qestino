@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
-import { getMessages, setRequestLocale } from "next-intl/server";
+import { getMessages, getTranslations, setRequestLocale } from "next-intl/server";
 import type { ReactNode } from "react";
 import { Providers } from "@/components/Providers";
 import { routing } from "@/i18n/routing";
@@ -11,10 +11,33 @@ import "../globals.css";
 // no build-time fetch (next/font/google fails in restricted build networks),
 // display=swap with strong system-font fallbacks in globals.css, so text is
 // never blocked on the font files.
-export const metadata: Metadata = {
-  title: "Qestino | قسطینو",
-  description: "Buy now, pay in installments — BNPL credit platform",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "Common" });
+  const title = locale === "fa" ? "قسطینو | Qestino" : "Qestino | قسطینو";
+  const description = `${t("tagline")} — BNPL credit platform`;
+  return {
+    title,
+    description,
+    icons: { icon: "/favicon.svg" },
+    openGraph: {
+      title,
+      description,
+      siteName: "Qestino",
+      type: "website",
+      locale: locale === "fa" ? "fa_IR" : "en_US",
+    },
+    twitter: {
+      card: "summary",
+      title,
+      description,
+    },
+  };
+}
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));

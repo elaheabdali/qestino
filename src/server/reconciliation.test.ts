@@ -45,8 +45,8 @@ beforeAll(async () => {
     updatedAt: new Date().toISOString(),
     submittedAt: new Date().toISOString(),
   };
-  store.saveCreditApplication(app);
-  store.setUserCreditLimit(USER, 100_000_000);
+  await store.saveCreditApplication(app);
+  await store.setUserCreditLimit(USER, 100_000_000);
 
   // Clean flow: top-up → buy → pay an installment → settle the merchant.
   const { intent } = await initiateWalletTopUp({ userId: USER, amount: 5_000_000, locale: "fa", callbackUrl: CALLBACK });
@@ -62,13 +62,13 @@ beforeAll(async () => {
     callbackUrl: CALLBACK,
   });
   if (result.kind !== "active") throw new Error("order did not activate");
-  payInstallmentFromWallet({ orderId: result.order.id, userId: USER, index: 1 });
-  settleMerchant({ adminId: "u_admin", merchantId: "m_digitech" });
+  await payInstallmentFromWallet({ orderId: result.order.id, userId: USER, index: 1 });
+  await settleMerchant({ adminId: "u_admin", merchantId: "m_digitech" });
 });
 
 describe("reconciliation", () => {
-  it("passes every check on a clean, fully-flowed store", () => {
-    const report = runReconciliation();
+  it("passes every check on a clean, fully-flowed store", async () => {
+    const report = await runReconciliation();
     for (const check of report.checks) {
       expect(check.flagged, `check ${check.id} flagged: ${JSON.stringify(check.flagged)}`).toHaveLength(0);
       expect(check.passed).toBe(true);
@@ -76,16 +76,16 @@ describe("reconciliation", () => {
     expect(report.allPassed).toBe(true);
   });
 
-  it("flags a duplicated idempotency key injected directly into the store", () => {
-    const original = store.listLedgerEntries().find((e) => e.idempotencyKey.startsWith("topup:"));
+  it("flags a duplicated idempotency key injected directly into the store", async () => {
+    const original = (await store.listLedgerEntries()).find((e) => e.idempotencyKey.startsWith("topup:"));
     if (!original) throw new Error("no top-up entry to clone");
-    store.addLedgerEntry({ ...original, id: randomUUID() });
-    const check = runReconciliation().checks.find((c) => c.id === "idempotency");
+    await store.addLedgerEntry({ ...original, id: randomUUID() });
+    const check = (await runReconciliation()).checks.find((c) => c.id === "idempotency");
     expect(check?.passed).toBe(false);
     expect(check?.flagged.some((f) => f.entityId === original.idempotencyKey)).toBe(true);
   });
 
-  it("flags a verified intent that produced no postings (orphan)", () => {
+  it("flags a verified intent that produced no postings (orphan)", async () => {
     const orphan: PaymentIntent = {
       id: randomUUID(),
       authority: `mock-${randomUUID()}`,
@@ -101,8 +101,8 @@ describe("reconciliation", () => {
       updatedAt: new Date().toISOString(),
     };
     orphan.refId = orphan.id;
-    store.savePaymentIntent(orphan);
-    const report = runReconciliation();
+    await store.savePaymentIntent(orphan);
+    const report = await runReconciliation();
     const topups = report.checks.find((c) => c.id === "topups");
     expect(topups?.passed).toBe(false);
     expect(topups?.flagged.some((f) => f.entityId === orphan.id)).toBe(true);
@@ -111,11 +111,11 @@ describe("reconciliation", () => {
     expect(orphans?.flagged.some((f) => f.entityId === orphan.id)).toBe(true);
   });
 
-  it("flags a merchant-share amount that no longer matches the order split", () => {
-    const share = store.listLedgerEntries().find((e) => e.idempotencyKey.endsWith(":merchant"));
+  it("flags a merchant-share amount that no longer matches the order split", async () => {
+    const share = (await store.listLedgerEntries()).find((e) => e.idempotencyKey.endsWith(":merchant"));
     if (!share) throw new Error("no merchant entry to tamper");
-    store.updateLedgerEntry({ ...share, amount: share.amount + 1 });
-    const check = runReconciliation().checks.find((c) => c.id === "order_books");
+    await store.updateLedgerEntry({ ...share, amount: share.amount + 1 });
+    const check = (await runReconciliation()).checks.find((c) => c.id === "order_books");
     expect(check?.passed).toBe(false);
     expect(check?.flagged.some((f) => f.entityId === share.refId)).toBe(true);
   });

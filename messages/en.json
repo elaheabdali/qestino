@@ -104,7 +104,9 @@
     "adminOrders": "Orders",
     "adminSettlements": "Settlements",
     "adminLedger": "Ledger",
-    "reconciliation": "Reconciliation"
+    "reconciliation": "Reconciliation",
+    "merchantSubscription": "Subscription",
+    "adminPlans": "Plans"
   },
   "Credit": {
     "pageTitle": "Credit application",
@@ -279,7 +281,8 @@
     "insufficientCredit": "This purchase exceeds your available credit.",
     "insufficientWallet": "Your wallet balance does not cover the down payment.",
     "failed": "Creating the order failed; please try again.",
-    "backToShop": "Back to shop"
+    "backToShop": "Back to shop",
+    "merchantInactive": "This merchant's subscription is not active, so BNPL checkout is paused for their shop."
   },
   "Orders": {
     "title": "My orders",
@@ -540,5 +543,85 @@
     "reconExpected": "Expected",
     "reconActual": "Actual",
     "reconDetail": "Detail"
+  },
+  "Subscription": {
+    "title": "Merchant subscription",
+    "subtitle": "Current plan, purchase, renewal and pro-rated plan changes",
+    "currentPlan": "Current plan",
+    "noSubscription": "No subscription on record",
+    "status": {
+      "active": "Active",
+      "expired": "Expired",
+      "cancelled": "Cancelled"
+    },
+    "daysLeft": "{days} days left",
+    "periodEnd": "Period end",
+    "autoRenew": "Auto-renew",
+    "availableBalance": "Available balance",
+    "commission": "Commission on new orders",
+    "perMonth": "per month",
+    "plansTitle": "Plans",
+    "current": "Your current plan",
+    "purchase": "Buy subscription",
+    "change": "Switch to this plan",
+    "payBalance": "From balance",
+    "payGateway": "Via gateway",
+    "chargePreview": "You pay: {amount}",
+    "creditPreview": "Unused-period credit: {amount}",
+    "excessPreview": "Back to your balance: {amount}",
+    "freeChange": "Nothing to pay",
+    "historyTitle": "Subscription history",
+    "historyEmpty": "No subscription transactions yet",
+    "expiredBanner": "Your subscription has expired; BNPL checkout is paused. Buy a plan to continue.",
+    "actionFailed": "The operation failed. Please try again.",
+    "insufficientBalance": "Your balance is not enough for this operation.",
+    "processing": "Processing…",
+    "paymentSuccess": "Subscription payment succeeded.",
+    "paymentFailed": "Subscription payment failed.",
+    "refType": {
+      "subscription": "Subscription",
+      "subscription_credit": "Plan-change credit"
+    },
+    "direction": {
+      "credit": "Credit",
+      "debit": "Debit"
+    },
+    "admin": {
+      "title": "Subscription plans",
+      "subtitle": "Edit plans and review merchant subscriptions",
+      "price": "Monthly price (Toman)",
+      "commission": "Commission (%)",
+      "nameFa": "Persian name",
+      "nameEn": "English name",
+      "active": "Active",
+      "save": "Save",
+      "saved": "Saved",
+      "saveFailed": "Saving failed.",
+      "subscriptionsTitle": "Merchant subscriptions",
+      "merchant": "Merchant",
+      "plan": "Plan",
+      "status": "Status",
+      "periodEnd": "Period end",
+      "autoRenew": "Auto-renew",
+      "yes": "Yes",
+      "no": "No",
+      "noSubscription": "—"
+    }
+  },
+  "Notifications": {
+    "title": "Notifications",
+    "markAllRead": "Mark all as read",
+    "empty": "No notifications yet",
+    "unread": "{count} unread"
+  },
+  "AiExtract": {
+    "extract": "Extract details with AI",
+    "extracting": "Extracting…",
+    "suggestionTitle": "AI suggestion — review before applying",
+    "apply": "Apply to form",
+    "dismiss": "Dismiss",
+    "unavailable": "AI extraction is unavailable right now; you can type the details manually.",
+    "failed": "Extraction failed; please type the details manually.",
+    "droppedNationalId": "The extracted national code failed validation and was left out; please check it manually."
   }
 }

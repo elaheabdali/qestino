@@ -7,7 +7,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const auth = await requireApiRole("customer");
   if ("response" in auth) return auth.response;
   const { id } = await params;
-  const order = store.getOrder(id);
+  const order = await store.getOrder(id);
   if (!order || order.userId !== auth.session.userId) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }

@@ -26,13 +26,13 @@ export default async function OrderDetailPage({
   const ti = await getTranslations("Installments");
   const { payment } = await searchParams;
   const session = await getSession();
-  const order = store.getOrder(id);
+  const order = await store.getOrder(id);
   if (!order || !session || order.userId !== session.userId) notFound();
-  const product = store.getProduct(order.productId);
-  const merchant = store.getMerchant(order.merchantId);
+  const product = await store.getProduct(order.productId);
+  const merchant = await store.getMerchant(order.merchantId);
   const needsPayment = order.status === "payment_pending" || order.status === "payment_failed";
   const now = new Date();
-  const payoffQuote = getPayoffQuote(order, now);
+  const payoffQuote = await getPayoffQuote(order, now);
 
   return (
     <div>

@@ -58,7 +58,13 @@ export function CheckoutClient({ productId, price, creditLimit, usedCredit, avai
         | { kind?: string; payUrl?: string; order?: { id: string }; error?: string }
         | null;
       if (!res.ok || !data?.order) {
-        setError(data?.error === "insufficient_credit" ? t("insufficientCredit") : t("failed"));
+        setError(
+          data?.error === "insufficient_credit"
+            ? t("insufficientCredit")
+            : data?.error === "merchant_inactive"
+              ? t("merchantInactive")
+              : t("failed"),
+        );
         setBusy(false);
         return;
       }

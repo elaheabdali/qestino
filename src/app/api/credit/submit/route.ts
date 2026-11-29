@@ -10,7 +10,7 @@ import { getOrCreateDraft, requireApiRole, serializeApplication, touch } from "@
 export async function POST() {
   const auth = await requireApiRole("customer");
   if ("response" in auth) return auth.response;
-  const app = getOrCreateDraft(auth.session);
+  const app = await getOrCreateDraft(auth.session);
   if (!canTransition(app.status, "submitted")) {
     return NextResponse.json({ error: "invalid_state", status: app.status }, { status: 409 });
   }
@@ -20,6 +20,6 @@ export async function POST() {
   }
   app.status = "submitted";
   app.submittedAt = new Date().toISOString();
-  touch(app);
+  await touch(app);
   return NextResponse.json({ application: serializeApplication(app) });
 }

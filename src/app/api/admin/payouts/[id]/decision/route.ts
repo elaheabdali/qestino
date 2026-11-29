@@ -17,7 +17,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
   try {
-    const payout = decidePayout({
+    const payout = await decidePayout({
       adminId: auth.session.userId,
       requestId: id,
       approve: parsed.data.approve,

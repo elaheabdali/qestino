@@ -16,7 +16,7 @@ const bodySchema = z.object({
 export async function GET() {
   const auth = await requireApiRole("customer");
   if ("response" in auth) return auth.response;
-  return NextResponse.json({ orders: store.listOrdersByUser(auth.session.userId).map((o) => ({ ...o })) });
+  return NextResponse.json({ orders: (await store.listOrdersByUser(auth.session.userId)).map((o) => ({ ...o })) });
 }
 
 /**

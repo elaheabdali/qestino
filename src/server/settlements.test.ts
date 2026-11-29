@@ -44,7 +44,7 @@ async function topUp(amount: number) {
   expect(outcome.kind).toBe("verified");
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   setPaymentProvider(mock);
   const app: CreditApplication = {
     id: "app_p5",
@@ -66,8 +66,8 @@ beforeAll(() => {
     updatedAt: new Date().toISOString(),
     submittedAt: new Date().toISOString(),
   };
-  store.saveCreditApplication(app);
-  store.setUserCreditLimit(USER, 100_000_000);
+  await store.saveCreditApplication(app);
+  await store.setUserCreditLimit(USER, 100_000_000);
 });
 
 let headphonesOrderId = "";
@@ -90,75 +90,75 @@ describe("settlements flip pending shares into available balance", () => {
     if (result.kind !== "active") return;
     headphonesOrderId = result.order.id;
 
-    const finance = getMerchantFinance("m_digitech");
+    const finance = await getMerchantFinance("m_digitech");
     expect(finance.pendingSettlement).toBe(4_608_000);
     expect(finance.availableBalance).toBe(0);
     expect(finance.totalSales).toBe(4_800_000);
     expect(finance.commissionPaid).toBe(192_000);
   });
 
-  it("settling creates a batch, settles the fee alongside, and makes the share available", () => {
-    const batch = settleMerchant({ adminId: ADMIN, merchantId: "m_digitech" });
+  it("settling creates a batch, settles the fee alongside, and makes the share available", async () => {
+    const batch = await settleMerchant({ adminId: ADMIN, merchantId: "m_digitech" });
     expect(batch.totalAmount).toBe(4_608_000);
     expect(batch.entryIds).toHaveLength(1);
-    const finance = getMerchantFinance("m_digitech");
+    const finance = await getMerchantFinance("m_digitech");
     expect(finance.pendingSettlement).toBe(0);
     expect(finance.availableBalance).toBe(4_608_000);
-    const share = store.findLedgerByIdempotencyKey(`order:${headphonesOrderId}:merchant`);
+    const share = await store.findLedgerByIdempotencyKey(`order:${headphonesOrderId}:merchant`);
     expect(share?.status).toBe("settled");
     expect(share?.settlementId).toBe(batch.id);
-    const fee = store.findLedgerByIdempotencyKey(`order:${headphonesOrderId}:fees`);
+    const fee = await store.findLedgerByIdempotencyKey(`order:${headphonesOrderId}:fees`);
     expect(fee?.status).toBe("settled");
     // Settling again finds nothing pending.
-    expect(() => settleMerchant({ adminId: ADMIN, merchantId: "m_digitech" })).toThrowError(SettlementError);
+    await expect(settleMerchant({ adminId: ADMIN, merchantId: "m_digitech" })).rejects.toThrowError(SettlementError);
   });
 });
 
 describe("payouts are decided exactly once against the derived balance", () => {
-  it("rejects a request above the available balance", () => {
-    expect(() => requestPayout({ merchantId: "m_digitech", amount: 5_000_000 })).toThrowError(SettlementError);
+  it("rejects a request above the available balance", async () => {
+    await expect(requestPayout({ merchantId: "m_digitech", amount: 5_000_000 })).rejects.toThrowError(SettlementError);
     try {
-      requestPayout({ merchantId: "m_digitech", amount: 5_000_000 });
+      await requestPayout({ merchantId: "m_digitech", amount: 5_000_000 });
     } catch (e) {
       expect((e as SettlementError).code).toBe("exceeds_balance");
     }
   });
 
-  it("approval posts one settled debit and drops the available balance", () => {
-    const request = requestPayout({ merchantId: "m_digitech", amount: 2_000_000 });
-    const decided = decidePayout({ adminId: ADMIN, requestId: request.id, approve: true });
+  it("approval posts one settled debit and drops the available balance", async () => {
+    const request = await requestPayout({ merchantId: "m_digitech", amount: 2_000_000 });
+    const decided = await decidePayout({ adminId: ADMIN, requestId: request.id, approve: true });
     expect(decided.status).toBe("approved");
-    expect(getMerchantFinance("m_digitech").availableBalance).toBe(2_608_000);
-    const entries = store.listLedgerEntries(merchantAccount("m_digitech")).filter((e) => e.refType === "payout");
+    expect((await getMerchantFinance("m_digitech")).availableBalance).toBe(2_608_000);
+    const entries = (await store.listLedgerEntries(merchantAccount("m_digitech"))).filter((e) => e.refType === "payout");
     expect(entries).toHaveLength(1);
     expect(entries[0].amount).toBe(2_000_000);
     expect(entries[0].status).toBe("settled");
   });
 
-  it("a second decision on the same request is a conflict and posts nothing", () => {
-    const request = requestPayout({ merchantId: "m_digitech", amount: 100_000 });
-    decidePayout({ adminId: ADMIN, requestId: request.id, approve: true });
-    const entriesBefore = store.listLedgerEntries().length;
+  it("a second decision on the same request is a conflict and posts nothing", async () => {
+    const request = await requestPayout({ merchantId: "m_digitech", amount: 100_000 });
+    await decidePayout({ adminId: ADMIN, requestId: request.id, approve: true });
+    const entriesBefore = (await store.listLedgerEntries()).length;
     try {
-      decidePayout({ adminId: ADMIN, requestId: request.id, approve: true });
+      await decidePayout({ adminId: ADMIN, requestId: request.id, approve: true });
       expect.unreachable();
     } catch (e) {
       expect((e as SettlementError).code).toBe("already_decided");
     }
-    expect(store.listLedgerEntries()).toHaveLength(entriesBefore);
+    expect(await store.listLedgerEntries()).toHaveLength(entriesBefore);
   });
 
-  it("rejection requires a note and posts no debit", () => {
-    const request = requestPayout({ merchantId: "m_digitech", amount: 50_000 });
+  it("rejection requires a note and posts no debit", async () => {
+    const request = await requestPayout({ merchantId: "m_digitech", amount: 50_000 });
     try {
-      decidePayout({ adminId: ADMIN, requestId: request.id, approve: false });
+      await decidePayout({ adminId: ADMIN, requestId: request.id, approve: false });
       expect.unreachable();
     } catch (e) {
       expect((e as SettlementError).code).toBe("note_required");
     }
-    const decided = decidePayout({ adminId: ADMIN, requestId: request.id, approve: false, note: "Incomplete documents" });
+    const decided = await decidePayout({ adminId: ADMIN, requestId: request.id, approve: false, note: "Incomplete documents" });
     expect(decided.status).toBe("rejected");
-    expect(store.listLedgerEntries(merchantAccount("m_digitech")).filter((e) => e.refType === "payout")).toHaveLength(2);
+    expect((await store.listLedgerEntries(merchantAccount("m_digitech"))).filter((e) => e.refType === "payout")).toHaveLength(2);
   });
 });
 
@@ -176,38 +176,38 @@ describe("refund with a pending merchant share voids it", () => {
     expect(result.kind).toBe("active");
     if (result.kind !== "active") return;
     sneakersOrderId = result.order.id;
-    expect(getWalletBalance(USER)).toBe(3_415_000); // 5,000,000 − 1,200,000 − 385,000
+    expect(await getWalletBalance(USER)).toBe(3_415_000); // 5,000,000 − 1,200,000 − 385,000
 
-    payInstallmentFromWallet({ orderId: sneakersOrderId, userId: USER, index: 1 });
-    expect(getWalletBalance(USER)).toBe(2_190_700);
-    const usedBefore = usedCredit(store.listOrdersByUser(USER));
+    await payInstallmentFromWallet({ orderId: sneakersOrderId, userId: USER, index: 1 });
+    expect(await getWalletBalance(USER)).toBe(2_190_700);
+    const usedBefore = usedCredit(await store.listOrdersByUser(USER));
     expect(usedBefore).toBe(4_032_000 + 3_672_900 - 1_224_300);
 
-    const { breakdown } = refundOrder({ adminId: ADMIN, orderId: sneakersOrderId });
+    const { breakdown } = await refundOrder({ adminId: ADMIN, orderId: sneakersOrderId });
     expect(breakdown.walletCredit).toBe(385_000 + 1_224_300);
     expect(breakdown.penaltiesKept).toBe(0);
     expect(breakdown.merchantShareState).toBe("pending");
-    expect(getWalletBalance(USER)).toBe(3_800_000);
-    expect(store.getOrder(sneakersOrderId)?.status).toBe("refunded");
-    expect(usedCredit(store.listOrdersByUser(USER))).toBe(4_032_000); // only headphones remain
-    const share = store.findLedgerByIdempotencyKey(`order:${sneakersOrderId}:merchant`);
+    expect(await getWalletBalance(USER)).toBe(3_800_000);
+    expect((await store.getOrder(sneakersOrderId))?.status).toBe("refunded");
+    expect(usedCredit(await store.listOrdersByUser(USER))).toBe(4_032_000); // only headphones remain
+    const share = await store.findLedgerByIdempotencyKey(`order:${sneakersOrderId}:merchant`);
     expect(share?.status).toBe("refunded");
-    const fee = store.findLedgerByIdempotencyKey(`order:${sneakersOrderId}:fees`);
+    const fee = await store.findLedgerByIdempotencyKey(`order:${sneakersOrderId}:fees`);
     expect(fee?.status).toBe("refunded");
-    expect(getMerchantFinance("m_modino").availableBalance).toBe(0);
-    expect(getMerchantFinance("m_modino").pendingSettlement).toBe(0);
+    expect((await getMerchantFinance("m_modino")).availableBalance).toBe(0);
+    expect((await getMerchantFinance("m_modino")).pendingSettlement).toBe(0);
   });
 
-  it("a second refund attempt conflicts and credits nothing twice", () => {
-    const entriesBefore = store.listLedgerEntries(walletAccount(USER)).length;
+  it("a second refund attempt conflicts and credits nothing twice", async () => {
+    const entriesBefore = (await store.listLedgerEntries(walletAccount(USER))).length;
     try {
-      refundOrder({ adminId: ADMIN, orderId: sneakersOrderId });
+      await refundOrder({ adminId: ADMIN, orderId: sneakersOrderId });
       expect.unreachable();
     } catch (e) {
       expect((e as SettlementError).code).toBe("already_refunded");
     }
-    expect(store.listLedgerEntries(walletAccount(USER))).toHaveLength(entriesBefore);
-    expect(getWalletBalance(USER)).toBe(3_800_000);
+    expect(await store.listLedgerEntries(walletAccount(USER))).toHaveLength(entriesBefore);
+    expect(await getWalletBalance(USER)).toBe(3_800_000);
   });
 });
 
@@ -225,42 +225,42 @@ describe("refund with a settled merchant share claws it back and keeps paid pena
     expect(result.kind).toBe("active");
     if (result.kind !== "active") return;
     watchOrderId = result.order.id;
-    expect(getWalletBalance(USER)).toBe(1_375_000);
+    expect(await getWalletBalance(USER)).toBe(1_375_000);
 
     // Make installment 1 ten days overdue, then pay it: penalty =
     // floor(2,570,500 × 0.1% × 10) = 25,705.
-    const order = store.getOrder(watchOrderId);
+    const order = await store.getOrder(watchOrderId);
     if (!order) throw new Error("order missing");
     order.schedule[0].dueDate = new Date(Date.now() - 10 * 86_400_000).toISOString();
-    store.saveOrder(order);
+    await store.saveOrder(order);
     await topUp(5_000_000);
-    const paid = payInstallmentFromWallet({ orderId: watchOrderId, userId: USER, index: 1 });
+    const paid = await payInstallmentFromWallet({ orderId: watchOrderId, userId: USER, index: 1 });
     expect(paid.penalty).toBe(25_705);
-    expect(getWalletBalance(USER)).toBe(6_375_000 - 2_596_205);
+    expect(await getWalletBalance(USER)).toBe(6_375_000 - 2_596_205);
 
     // Settle DigiTech via the bulk orders action: the watch share joins
     // a batch and becomes available.
-    const batches = settleOrdersShares({ adminId: ADMIN, orderIds: [watchOrderId] });
+    const batches = await settleOrdersShares({ adminId: ADMIN, orderIds: [watchOrderId] });
     expect(batches).toHaveLength(1);
     expect(batches[0].totalAmount).toBe(9_312_000);
-    expect(getMerchantFinance("m_digitech").availableBalance).toBe(2_508_000 + 9_312_000);
+    expect((await getMerchantFinance("m_digitech")).availableBalance).toBe(2_508_000 + 9_312_000);
 
-    const { breakdown } = refundOrder({ adminId: ADMIN, orderId: watchOrderId });
+    const { breakdown } = await refundOrder({ adminId: ADMIN, orderId: watchOrderId });
     expect(breakdown.merchantShareState).toBe("settled");
     expect(breakdown.platformFeeState).toBe("settled");
     expect(breakdown.walletCredit).toBe(2_425_000 + 2_570_500);
     expect(breakdown.penaltiesKept).toBe(25_705);
     // Wallet: refunded principal returned, the 25,705 penalty stayed paid.
-    expect(getWalletBalance(USER)).toBe(6_375_000 - 2_596_205 + 4_995_500);
+    expect(await getWalletBalance(USER)).toBe(6_375_000 - 2_596_205 + 4_995_500);
     // Clawbacks offset the settled share and fee exactly.
-    expect(getMerchantFinance("m_digitech").availableBalance).toBe(2_508_000);
-    const clawback = store.findLedgerByIdempotencyKey(`refund:${watchOrderId}:merchant-clawback`);
+    expect((await getMerchantFinance("m_digitech")).availableBalance).toBe(2_508_000);
+    const clawback = await store.findLedgerByIdempotencyKey(`refund:${watchOrderId}:merchant-clawback`);
     expect(clawback?.amount).toBe(9_312_000);
     expect(clawback?.direction).toBe("debit");
     // platform:fees = headphones fee 192,000 (settled) + watch fee 388,000
     // settled then clawed back (−388,000) + paid penalty 25,705.
-    expect(deriveBalance(store.listLedgerEntries(), PLATFORM_FEES_ACCOUNT)).toBe(192_000 + 25_705);
+    expect(deriveBalance(await store.listLedgerEntries(), PLATFORM_FEES_ACCOUNT)).toBe(192_000 + 25_705);
     // All of the watch order's credit is released.
-    expect(getCreditView(USER).used).toBe(4_032_000);
+    expect((await getCreditView(USER)).used).toBe(4_032_000);
   });
 });

@@ -1,0 +1,15 @@
+{
+  "cookies": [
+    {
+      "name": "qestino_session",
+      "value": "eyJ1c2VySWQiOiJ1X2N1c3RvbWVyIiwicGhvbmUiOiIwOTEyMDAwMDAwMSIsInJvbGUiOiJjdXN0b21lciIsImV4cCI6MTc5NjU2MDM5MjQ2NH0.MmfE86na_uXYDuv10UazuMISt-OmINRF7g-BIXejGp4",
+      "domain": "localhost",
+      "path": "/",
+      "expires": 1796560392.467,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    }
+  ],
+  "origins": []
+}

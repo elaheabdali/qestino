@@ -104,7 +104,9 @@
     "adminOrders": "سفارش‌ها",
     "adminSettlements": "تسویه‌ها",
     "adminLedger": "دفتر کل",
-    "reconciliation": "مغایرت‌گیری"
+    "reconciliation": "مغایرت‌گیری",
+    "merchantSubscription": "اشتراک",
+    "adminPlans": "پلن‌های اشتراک"
   },
   "Credit": {
     "pageTitle": "درخواست اعتبار",
@@ -279,7 +281,8 @@
     "insufficientCredit": "این خرید از اعتبار قابل استفاده‌ات بیشتر است.",
     "insufficientWallet": "موجودی کیف پول پیش‌پرداخت را پوشش نمی‌دهد.",
     "failed": "ثبت سفارش ناموفق بود؛ دوباره تلاش کن.",
-    "backToShop": "بازگشت به فروشگاه"
+    "backToShop": "بازگشت به فروشگاه",
+    "merchantInactive": "این فروشگاه در حال حاضر اشتراک فعال ندارد و فروش اقساطی برای آن متوقف است."
   },
   "Orders": {
     "title": "سفارش‌های من",
@@ -540,5 +543,85 @@
     "reconExpected": "مورد انتظار",
     "reconActual": "مقدار واقعی",
     "reconDetail": "جزئیات"
+  },
+  "Subscription": {
+    "title": "اشتراک فروشگاه",
+    "subtitle": "پلن فعلی، خرید، تمدید و تغییر پلن با تسویه تناسبی (Pro-rating)",
+    "currentPlan": "پلن فعلی",
+    "noSubscription": "اشتراک فعالی ثبت نشده است",
+    "status": {
+      "active": "فعال",
+      "expired": "منقضی",
+      "cancelled": "لغوشده"
+    },
+    "daysLeft": "{days} روز باقی مانده",
+    "periodEnd": "پایان دوره",
+    "autoRenew": "تمدید خودکار",
+    "availableBalance": "موجودی قابل استفاده",
+    "commission": "کمیسیون سفارش‌های جدید",
+    "perMonth": "ماهیانه",
+    "plansTitle": "پلن‌ها",
+    "current": "پلن فعلی شما",
+    "purchase": "خرید اشتراک",
+    "change": "تغییر به این پلن",
+    "payBalance": "از موجودی",
+    "payGateway": "با درگاه",
+    "chargePreview": "مبلغ قابل پرداخت: {amount}",
+    "creditPreview": "اعتبار دوره استفاده‌نشده: {amount}",
+    "excessPreview": "برگشت به موجودی: {amount}",
+    "freeChange": "بدون مبلغ قابل پرداخت",
+    "historyTitle": "تاریخچه اشتراک",
+    "historyEmpty": "هنوز تراکنش اشتراکی ثبت نشده است",
+    "expiredBanner": "اشتراک شما منقضی شده است؛ فروش اقساطی فروشگاه متوقف است. برای ادامه یک پلن بخرید.",
+    "actionFailed": "عملیات ناموفق بود. دوباره تلاش کنید.",
+    "insufficientBalance": "موجودی برای این عملیات کافی نیست.",
+    "processing": "در حال انجام…",
+    "paymentSuccess": "پرداخت اشتراک موفق بود.",
+    "paymentFailed": "پرداخت اشتراک ناموفق بود.",
+    "refType": {
+      "subscription": "اشتراک",
+      "subscription_credit": "اعتبار تغییر پلن"
+    },
+    "direction": {
+      "credit": "بستانکار",
+      "debit": "بدهکار"
+    },
+    "admin": {
+      "title": "پلن‌های اشتراک",
+      "subtitle": "ویرایش پلن‌ها و وضعیت اشتراک فروشگاه‌ها",
+      "price": "قیمت ماهانه (تومان)",
+      "commission": "کمیسیون (٪)",
+      "nameFa": "نام فارسی",
+      "nameEn": "نام انگلیسی",
+      "active": "فعال",
+      "save": "ذخیره",
+      "saved": "ذخیره شد",
+      "saveFailed": "ذخیره ناموفق بود.",
+      "subscriptionsTitle": "اشتراک فروشگاه‌ها",
+      "merchant": "فروشگاه",
+      "plan": "پلن",
+      "status": "وضعیت",
+      "periodEnd": "پایان دوره",
+      "autoRenew": "تمدید خودکار",
+      "yes": "بله",
+      "no": "خیر",
+      "noSubscription": "—"
+    }
+  },
+  "Notifications": {
+    "title": "اعلان‌ها",
+    "markAllRead": "خواندن همه",
+    "empty": "اعلانی ندارید",
+    "unread": "{count} خوانده‌نشده"
+  },
+  "AiExtract": {
+    "extract": "استخراج اطلاعات با هوش مصنوعی",
+    "extracting": "در حال استخراج…",
+    "suggestionTitle": "پیشنهاد هوش مصنوعی — قبل از اعمال بررسی کنید",
+    "apply": "اعمال در فرم",
+    "dismiss": "رد کردن",
+    "unavailable": "استخراج هوشمند در حال حاضر در دسترس نیست؛ می‌توانید اطلاعات را دستی وارد کنید.",
+    "failed": "استخراج ناموفق بود؛ اطلاعات را دستی وارد کنید.",
+    "droppedNationalId": "کد ملی استخراج‌شده معتبر نبود و وارد نشد؛ آن را دستی بررسی کنید."
   }
 }

@@ -6,5 +6,5 @@ import { runReconciliation } from "@/server/reconciliation";
 export async function GET() {
   const auth = await requireApiRole("admin");
   if ("response" in auth) return auth.response;
-  return NextResponse.json({ report: runReconciliation() });
+  return NextResponse.json({ report: await runReconciliation() });
 }

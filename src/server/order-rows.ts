@@ -4,12 +4,12 @@ import { findOrderEntry, refundBreakdown } from "@/lib/settlements";
 import { store } from "@/server/store";
 
 /** Build the serializable DataTable row for one order (server side). */
-export function toOrderRow(order: Order, locale: "fa" | "en"): OrderRowData {
-  const entries = store.listLedgerEntries();
+export async function toOrderRow(order: Order, locale: "fa" | "en"): Promise<OrderRowData> {
+  const entries = await store.listLedgerEntries();
   const share = findOrderEntry(entries, order.id, "merchant");
-  const product = store.getProduct(order.productId);
-  const merchant = store.getMerchant(order.merchantId);
-  const customer = store.findUserById(order.userId);
+  const product = await store.getProduct(order.productId);
+  const merchant = await store.getMerchant(order.merchantId);
+  const customer = await store.findUserById(order.userId);
   return {
     id: order.id,
     createdAt: order.createdAt,
@@ -27,9 +27,7 @@ export function toOrderRow(order: Order, locale: "fa" | "en"): OrderRowData {
   };
 }
 
-export function listOrderRows(locale: "fa" | "en", merchantId?: string): OrderRowData[] {
-  return store
-    .listOrders()
-    .filter((o) => !merchantId || o.merchantId === merchantId)
-    .map((o) => toOrderRow(o, locale));
+export async function listOrderRows(locale: "fa" | "en", merchantId?: string): Promise<OrderRowData[]> {
+  const orders = (await store.listOrders()).filter((o) => !merchantId || o.merchantId === merchantId);
+  return Promise.all(orders.map((o) => toOrderRow(o, locale)));
 }

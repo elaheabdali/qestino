@@ -13,6 +13,6 @@ export async function GET(req: Request) {
   const status = STATUSES.includes(statusParam as CreditStatus)
     ? (statusParam as CreditStatus)
     : undefined;
-  const applications = store.listCreditApplications(status);
+  const applications = await store.listCreditApplications(status);
   return NextResponse.json({ applications: applications.map(serializeApplicationSummary) });
 }

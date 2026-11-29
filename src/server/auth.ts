@@ -42,33 +42,33 @@ export type RequestOtpResult =
   | { ok: true; demoCode?: string }
   | { ok: false; error: "rate_limited" | "unknown_user" };
 
-export function requestOtp(phone: string): RequestOtpResult {
-  const user = store.findUserByPhone(phone);
+export async function requestOtp(phone: string): Promise<RequestOtpResult> {
+  const user = await store.findUserByPhone(phone);
   if (!user) return { ok: false, error: "unknown_user" };
 
   const now = Date.now();
-  const recent = store.getOtpRequestTimes(phone).filter((t) => now - t < OTP_WINDOW_MS);
+  const recent = (await store.getOtpRequestTimes(phone)).filter((t) => now - t < OTP_WINDOW_MS);
   if (recent.length >= OTP_MAX_PER_WINDOW) return { ok: false, error: "rate_limited" };
 
   const code = String(randomInt(10000, 100000)); // 5 digits
-  store.saveOtp({ phone, codeHash: hmac(`otp:${phone}:${code}`), expiresAt: now + OTP_TTL_MS, attempts: 0 });
-  store.addOtpRequestTime(phone, now);
+  await store.saveOtp({ phone, codeHash: hmac(`otp:${phone}:${code}`), expiresAt: now + OTP_TTL_MS, attempts: 0 });
+  await store.addOtpRequestTime(phone, now);
 
   return isDemoOtp() ? { ok: true, demoCode: code } : { ok: true };
 }
 
-export function verifyOtp(phone: string, code: string): User | undefined {
-  const record = store.getOtp(phone);
+export async function verifyOtp(phone: string, code: string): Promise<User | undefined> {
+  const record = await store.getOtp(phone);
   if (!record) return undefined;
   if (Date.now() > record.expiresAt || record.attempts >= 5) {
-    store.deleteOtp(phone);
+    await store.deleteOtp(phone);
     return undefined;
   }
   record.attempts += 1;
-  store.saveOtp(record);
+  await store.saveOtp(record);
   if (!safeEqual(record.codeHash, hmac(`otp:${phone}:${code}`))) return undefined;
-  store.deleteOtp(phone);
-  return store.findUserByPhone(phone);
+  await store.deleteOtp(phone);
+  return await store.findUserByPhone(phone);
 }
 
 export interface Session {

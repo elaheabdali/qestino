@@ -9,7 +9,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if ("response" in auth) return auth.response;
   const { id } = await params;
   try {
-    return NextResponse.json({ breakdown: getRefundBreakdown(id) });
+    return NextResponse.json({ breakdown: await getRefundBreakdown(id) });
   } catch (error) {
     const mapped = settlementErrorResponse(error);
     if (mapped) return mapped;
@@ -28,7 +28,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   if ("response" in auth) return auth.response;
   const { id } = await params;
   try {
-    const result = refundOrder({ adminId: auth.session.userId, orderId: id });
+    const result = await refundOrder({ adminId: auth.session.userId, orderId: id });
     return NextResponse.json({ breakdown: result.breakdown });
   } catch (error) {
     const mapped = settlementErrorResponse(error);

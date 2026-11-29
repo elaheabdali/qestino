@@ -15,6 +15,7 @@ import {
   type MerchantFinance,
   type RefundBreakdown,
 } from "@/lib/settlements";
+import { notifyPayoutDecision, notifyRefundToCustomer, notifyRefundToMerchant, notifySettlementCreated } from "@/server/notifications";
 import { store, type PayoutRequest, type Settlement } from "@/server/store";
 
 /**
@@ -26,8 +27,8 @@ import { store, type PayoutRequest, type Settlement } from "@/server/store";
 const nowIso = () => new Date().toISOString();
 
 /** The merchant record owned by a merchant-role user, if any. */
-export function ownMerchant(userId: string) {
-  return store.listMerchants().find((m) => m.ownerUserId === userId);
+export async function ownMerchant(userId: string) {
+  return (await store.listMerchants()).find((m) => m.ownerUserId === userId);
 }
 
 export type SettlementErrorCode =
@@ -51,7 +52,7 @@ export class SettlementError extends Error {
   }
 }
 
-function postToLedger(input: {
+async function postToLedger(input: {
   accountId: string;
   direction: "credit" | "debit";
   amount: number;
@@ -60,13 +61,13 @@ function postToLedger(input: {
   refId: string;
   idempotencyKey: string;
   memo?: string;
-}): LedgerEntry {
-  const { entry, created } = postLedgerEntry(store.listLedgerEntries(), {
+}): Promise<LedgerEntry> {
+  const { entry, created } = postLedgerEntry(await store.listLedgerEntries(), {
     id: randomUUID(),
     createdAt: nowIso(),
     ...input,
   });
-  if (created) store.addLedgerEntry(entry);
+  if (created) await store.addLedgerEntry(entry);
   return entry;
 }
 
@@ -74,8 +75,8 @@ function postToLedger(input: {
 /* Settlements                                                         */
 /* ------------------------------------------------------------------ */
 
-export function getMerchantFinance(merchantId: string): MerchantFinance {
-  return merchantFinance(store.listLedgerEntries(), store.listOrders(), merchantId);
+export async function getMerchantFinance(merchantId: string): Promise<MerchantFinance> {
+  return merchantFinance(await store.listLedgerEntries(), await store.listOrders(), merchantId);
 }
 
 /**
@@ -85,7 +86,7 @@ export function getMerchantFinance(merchantId: string): MerchantFinance {
  * amounts/accounts never change — settlement does not move money, it
  * *recognises* money that was already booked as an obligation.
  */
-function settleEntries(adminId: string, merchantId: string, entries: LedgerEntry[]): Settlement {
+async function settleEntries(adminId: string, merchantId: string, entries: LedgerEntry[]): Promise<Settlement> {
   const batch: Settlement = {
     id: randomUUID(),
     merchantId,
@@ -94,39 +95,40 @@ function settleEntries(adminId: string, merchantId: string, entries: LedgerEntry
     createdBy: adminId,
     createdAt: nowIso(),
   };
-  store.saveSettlement(batch);
-  const all = store.listLedgerEntries();
+  await store.saveSettlement(batch);
+  const all = await store.listLedgerEntries();
   for (const entry of entries) {
-    store.updateLedgerEntry({ ...entry, status: "settled", settlementId: batch.id });
+    await store.updateLedgerEntry({ ...entry, status: "settled", settlementId: batch.id });
     // The platform fee of the same order is recognised at the same
     // moment: it flips pending → settled alongside the merchant share
     // (it is not part of the batch total, which is the merchant's money).
     const fee = findOrderEntry(all, entry.refId, "fees");
     if (fee && fee.status === "pending") {
-      store.updateLedgerEntry({ ...fee, status: "settled", settlementId: batch.id });
+      await store.updateLedgerEntry({ ...fee, status: "settled", settlementId: batch.id });
     }
   }
+  const merchant = await store.getMerchant(merchantId);
+  if (merchant) await notifySettlementCreated(merchant.ownerUserId, batch.id, batch.totalAmount);
   return batch;
 }
 
 /** Settle ALL pending merchant-share entries of one merchant (or an explicit subset). */
-export function settleMerchant(input: { adminId: string; merchantId: string; entryIds?: string[] }): Settlement {
-  const merchant = store.getMerchant(input.merchantId);
+export async function settleMerchant(input: { adminId: string; merchantId: string; entryIds?: string[] }): Promise<Settlement> {
+  const merchant = await store.getMerchant(input.merchantId);
   if (!merchant) throw new SettlementError("merchant_not_found");
-  let candidates = pendingShareEntries(store.listLedgerEntries(), input.merchantId);
+  let candidates = pendingShareEntries(await store.listLedgerEntries(), input.merchantId);
   if (input.entryIds && input.entryIds.length > 0) {
     const wanted = new Set(input.entryIds);
     candidates = candidates.filter((e) => wanted.has(e.id));
   }
   if (candidates.length === 0) throw new SettlementError("nothing_to_settle");
-  return settleEntries(input.adminId, input.merchantId, candidates);
+  return await settleEntries(input.adminId, input.merchantId, candidates);
 }
 
 /** Bulk action from the admin orders table: settle the pending shares of the selected orders, one batch per merchant. */
-export function settleOrdersShares(input: { adminId: string; orderIds: string[] }): Settlement[] {
+export async function settleOrdersShares(input: { adminId: string; orderIds: string[] }): Promise<Settlement[]> {
   const orderIds = new Set(input.orderIds);
-  const pending = store
-    .listLedgerEntries()
+  const pending = (await store.listLedgerEntries())
     .filter((e) => e.status === "pending" && e.direction === "credit" && e.refType === "order" && orderIds.has(e.refId) && e.accountId.startsWith("merchant:"));
   if (pending.length === 0) throw new SettlementError("nothing_to_settle");
   const byMerchant = new Map<string, LedgerEntry[]>();
@@ -134,17 +136,21 @@ export function settleOrdersShares(input: { adminId: string; orderIds: string[] 
     const merchantId = entry.accountId.slice("merchant:".length);
     byMerchant.set(merchantId, [...(byMerchant.get(merchantId) ?? []), entry]);
   }
-  return [...byMerchant.entries()].map(([merchantId, entries]) => settleEntries(input.adminId, merchantId, entries));
+  const batches: Settlement[] = [];
+  for (const [merchantId, entries] of byMerchant.entries()) {
+    batches.push(await settleEntries(input.adminId, merchantId, entries));
+  }
+  return batches;
 }
 
 /* ------------------------------------------------------------------ */
 /* Payouts                                                             */
 /* ------------------------------------------------------------------ */
 
-export function requestPayout(input: { merchantId: string; amount: number }): PayoutRequest {
-  const merchant = store.getMerchant(input.merchantId);
+export async function requestPayout(input: { merchantId: string; amount: number }): Promise<PayoutRequest> {
+  const merchant = await store.getMerchant(input.merchantId);
   if (!merchant) throw new SettlementError("merchant_not_found");
-  const finance = getMerchantFinance(input.merchantId);
+  const finance = await getMerchantFinance(input.merchantId);
   try {
     assertPayoutAmount(input.amount, finance.availableBalance);
   } catch {
@@ -157,7 +163,7 @@ export function requestPayout(input: { merchantId: string; amount: number }): Pa
     status: "pending",
     createdAt: nowIso(),
   };
-  store.savePayoutRequest(request);
+  await store.savePayoutRequest(request);
   return request;
 }
 
@@ -167,15 +173,15 @@ export function requestPayout(input: { merchantId: string; amount: number }): Pa
  * the derived available balance; a second decision is a 409, and the
  * ledger key makes a double posting impossible even if raced.
  */
-export function decidePayout(input: { adminId: string; requestId: string; approve: boolean; note?: string }): PayoutRequest {
-  const request = store.getPayoutRequest(input.requestId);
+export async function decidePayout(input: { adminId: string; requestId: string; approve: boolean; note?: string }): Promise<PayoutRequest> {
+  const request = await store.getPayoutRequest(input.requestId);
   if (!request) throw new SettlementError("payout_not_found");
   if (request.status !== "pending") throw new SettlementError("already_decided");
   if (!input.approve && !input.note?.trim()) throw new SettlementError("note_required");
   if (input.approve) {
-    const finance = getMerchantFinance(request.merchantId);
+    const finance = await getMerchantFinance(request.merchantId);
     if (request.amount > finance.availableBalance) throw new SettlementError("exceeds_balance");
-    postToLedger({
+    await postToLedger({
       accountId: merchantAccount(request.merchantId),
       direction: "debit",
       amount: request.amount,
@@ -190,7 +196,11 @@ export function decidePayout(input: { adminId: string; requestId: string; approv
   request.decidedBy = input.adminId;
   request.decidedAt = nowIso();
   if (input.note?.trim()) request.note = input.note.trim();
-  store.savePayoutRequest(request);
+  await store.savePayoutRequest(request);
+  const merchant = await store.getMerchant(request.merchantId);
+  if (merchant) {
+    await notifyPayoutDecision(merchant.ownerUserId, request.id, input.approve, request.amount, request.note);
+  }
   return request;
 }
 
@@ -198,10 +208,10 @@ export function decidePayout(input: { adminId: string; requestId: string; approv
 /* Refunds                                                             */
 /* ------------------------------------------------------------------ */
 
-export function getRefundBreakdown(orderId: string): RefundBreakdown {
-  const order = store.getOrder(orderId);
+export async function getRefundBreakdown(orderId: string): Promise<RefundBreakdown> {
+  const order = await store.getOrder(orderId);
   if (!order) throw new SettlementError("order_not_found");
-  return refundBreakdown(order, store.listLedgerEntries());
+  return refundBreakdown(order, await store.listLedgerEntries());
 }
 
 /**
@@ -209,22 +219,22 @@ export function getRefundBreakdown(orderId: string): RefundBreakdown {
  * model. Every posting key is refund:<orderId>:*, so a replay can never
  * post twice; a second attempt on the refunded order is a 409.
  */
-export function refundOrder(input: { adminId: string; orderId: string }): { breakdown: RefundBreakdown } {
-  const order = store.getOrder(input.orderId);
+export async function refundOrder(input: { adminId: string; orderId: string }): Promise<{ breakdown: RefundBreakdown }> {
+  const order = await store.getOrder(input.orderId);
   if (!order) throw new SettlementError("order_not_found");
   if (order.status === "refunded") throw new SettlementError("already_refunded");
   if (order.status !== "active") throw new SettlementError("order_not_active");
-  if (store.findLedgerByIdempotencyKey(`refund:${order.id}:wallet`)) {
+  if (await store.findLedgerByIdempotencyKey(`refund:${order.id}:wallet`)) {
     throw new SettlementError("already_refunded");
   }
 
-  const entries = store.listLedgerEntries();
+  const entries = await store.listLedgerEntries();
   const breakdown = refundBreakdown(order, entries);
 
   // 1. Customer wallet: down payment + paid installment amounts.
   //    Paid penalties are NOT refunded (see the model).
   if (breakdown.walletCredit > 0) {
-    postToLedger({
+    await postToLedger({
       accountId: walletAccount(order.userId),
       direction: "credit",
       amount: breakdown.walletCredit,
@@ -241,9 +251,9 @@ export function refundOrder(input: { adminId: string; orderId: string }): { brea
   const share = findOrderEntry(entries, order.id, "merchant");
   if (share) {
     if (share.status === "pending") {
-      store.updateLedgerEntry({ ...share, status: "refunded" });
+      await store.updateLedgerEntry({ ...share, status: "refunded" });
     } else if (share.status === "settled") {
-      postToLedger({
+      await postToLedger({
         accountId: merchantAccount(order.merchantId),
         direction: "debit",
         amount: share.amount,
@@ -258,9 +268,9 @@ export function refundOrder(input: { adminId: string; orderId: string }): { brea
   const fee = findOrderEntry(entries, order.id, "fees");
   if (fee) {
     if (fee.status === "pending") {
-      store.updateLedgerEntry({ ...fee, status: "refunded" });
+      await store.updateLedgerEntry({ ...fee, status: "refunded" });
     } else if (fee.status === "settled") {
-      postToLedger({
+      await postToLedger({
         accountId: PLATFORM_FEES_ACCOUNT,
         direction: "debit",
         amount: fee.amount,
@@ -278,6 +288,9 @@ export function refundOrder(input: { adminId: string; orderId: string }): { brea
   // released at once. The schedule itself is kept for the record.
   order.status = "refunded";
   order.updatedAt = nowIso();
-  store.saveOrder(order);
+  await store.saveOrder(order);
+  await notifyRefundToCustomer(order.userId, order.id, breakdown.walletCredit);
+  const merchant = await store.getMerchant(order.merchantId);
+  if (merchant) await notifyRefundToMerchant(merchant.ownerUserId, order.id);
   return { breakdown };
 }

@@ -24,11 +24,11 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
   try {
     if (parsed.data.orderIds && parsed.data.orderIds.length > 0) {
-      const settlements = settleOrdersShares({ adminId: auth.session.userId, orderIds: parsed.data.orderIds });
+      const settlements = await settleOrdersShares({ adminId: auth.session.userId, orderIds: parsed.data.orderIds });
       return NextResponse.json({ settlements });
     }
     if (parsed.data.merchantId) {
-      const settlement = settleMerchant({
+      const settlement = await settleMerchant({
         adminId: auth.session.userId,
         merchantId: parsed.data.merchantId,
         entryIds: parsed.data.entryIds,

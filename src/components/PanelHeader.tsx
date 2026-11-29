@@ -4,6 +4,7 @@ import { LogOut } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 import { LocaleSwitcher } from "./LocaleSwitcher";
+import { NotificationBell } from "./NotificationBell";
 import { ThemeToggle } from "./ThemeToggle";
 
 export function PanelHeader({ phone, role }: { phone: string; role: string }) {
@@ -26,6 +27,7 @@ export function PanelHeader({ phone, role }: { phone: string; role: string }) {
           {tp("role")}: {role}
         </p>
       </div>
+      <NotificationBell />
       <LocaleSwitcher />
       <ThemeToggle label={`${tt("light")} / ${tt("dark")}`} />
       <button

@@ -23,7 +23,11 @@ export function CountUp({ value, format }: { value: number; format: (n: number) 
     const start = performance.now();
     const duration = 700;
     const tick = (t: number) => {
-      const p = Math.min(1, (t - start) / duration);
+      // Clamp both ends: the rAF timestamp is the frame's start time and
+      // can predate the performance.now() captured above, which would
+      // otherwise ease to a NEGATIVE progress — and a negative money
+      // amount makes formatMoney throw and crashes the page.
+      const p = Math.min(1, Math.max(0, (t - start) / duration));
       const eased = 1 - Math.pow(1 - p, 3);
       setDisplay(Math.round(from + (to - from) * eased));
       if (p < 1) raf = requestAnimationFrame(tick);

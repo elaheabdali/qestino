@@ -6,5 +6,5 @@ import { store } from "@/server/store";
 export async function GET() {
   const auth = await requireApiRole("admin");
   if ("response" in auth) return auth.response;
-  return csvResponse("qestino-orders.csv", ordersToCsv(store.listOrders()));
+  return csvResponse("qestino-orders.csv", ordersToCsv(await store.listOrders()));
 }

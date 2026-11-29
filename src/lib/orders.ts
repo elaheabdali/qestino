@@ -60,6 +60,14 @@ export interface Order {
   financedAmount: number;
   /** Service fee from the installment engine, integer Toman. */
   fee: number;
+  /**
+   * Phase 6: the merchant's commission percent SNAPSHOTTED at purchase
+   * time (from the merchant's subscription plan). Activation and
+   * reconciliation both read this snapshot, so a later plan change
+   * never rewrites this order's books. Optional only so pre-Phase-6
+   * fixtures keep compiling; every order created by the service sets it.
+   */
+  commissionPercent?: number;
   months: number;
   status: OrderStatus;
   schedule: OrderInstallment[];

@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid_phone" }, { status: 400 });
   }
-  const result = requestOtp(parsed.data.phone);
+  const result = await requestOtp(parsed.data.phone);
   if (!result.ok) {
     const status = result.error === "rate_limited" ? 429 : 404;
     return NextResponse.json({ error: result.error }, { status });

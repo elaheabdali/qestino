@@ -15,16 +15,16 @@ export default async function CheckoutPage({ params }: { params: Promise<{ local
   setRequestLocale(locale);
   const l = (await getLocale()) as "fa" | "en";
   const t = await getTranslations("Checkout");
-  const product = store.getProduct(productId);
+  const product = await store.getProduct(productId);
   if (!product || !product.active) notFound();
-  const merchant = store.getMerchant(product.merchantId);
+  const merchant = await store.getMerchant(product.merchantId);
 
   const session = await getSession();
   const isCustomer = session?.role === "customer";
-  const application = isCustomer ? store.getCreditApplicationByUser(session.userId) : undefined;
-  const hasCredit = Boolean(isCustomer && application?.status === "approved" && store.findUserById(session.userId)?.creditLimit);
-  const credit = isCustomer ? getCreditView(session.userId) : { creditLimit: 0, used: 0, available: 0 };
-  const walletBalance = isCustomer ? getWalletBalance(session.userId) : 0;
+  const application = isCustomer ? await store.getCreditApplicationByUser(session.userId) : undefined;
+  const hasCredit = Boolean(isCustomer && application?.status === "approved" && (await store.findUserById(session.userId))?.creditLimit);
+  const credit = isCustomer ? await getCreditView(session.userId) : { creditLimit: 0, used: 0, available: 0 };
+  const walletBalance = isCustomer ? await getWalletBalance(session.userId) : 0;
 
   return (
     <div className="min-h-screen">

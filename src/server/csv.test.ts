@@ -65,12 +65,12 @@ describe("admin orders export route guard", () => {
     sessionHolder.value = undefined;
     expect((await GET()).status).toBe(401);
 
-    const customer = store.findUserById("u_customer");
+    const customer = await store.findUserById("u_customer");
     if (!customer) throw new Error("no customer user");
     sessionHolder.value = createSessionValue(customer);
     expect((await GET()).status).toBe(403);
 
-    const admin = store.findUserById("u_admin");
+    const admin = await store.findUserById("u_admin");
     if (!admin) throw new Error("no admin user");
     sessionHolder.value = createSessionValue(admin);
     const res = await GET();

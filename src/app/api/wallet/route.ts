@@ -8,8 +8,6 @@ import { store } from "@/server/store";
 export async function GET() {
   const auth = await requireApiRole("customer");
   if ("response" in auth) return auth.response;
-  const entries = store
-    .listLedgerEntries(walletAccount(auth.session.userId))
-    .map((e) => ({ ...e }));
-  return NextResponse.json({ balance: getWalletBalance(auth.session.userId), entries });
+  const entries = (await store.listLedgerEntries(walletAccount(auth.session.userId))).map((e) => ({ ...e }));
+  return NextResponse.json({ balance: await getWalletBalance(auth.session.userId), entries });
 }

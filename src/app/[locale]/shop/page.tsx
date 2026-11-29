@@ -7,10 +7,11 @@ export default async function ShopPage({ params }: { params: Promise<{ locale: s
   const { locale } = await params;
   setRequestLocale(locale);
   const t = await getTranslations("Shop");
-  const data = store
-    .listMerchants()
-    .map((merchant) => ({ merchant, products: store.listProducts(merchant.id) }))
-    .filter((g) => g.products.length > 0);
+  const data: { merchant: Awaited<ReturnType<typeof store.listMerchants>>[number]; products: Awaited<ReturnType<typeof store.listProducts>> }[] = [];
+  for (const merchant of await store.listMerchants()) {
+    const products = await store.listProducts(merchant.id);
+    if (products.length > 0) data.push({ merchant, products });
+  }
 
   return (
     <div className="min-h-screen">

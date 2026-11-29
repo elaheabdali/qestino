@@ -10,7 +10,7 @@ export default async function CustomerHome({ params }: { params: Promise<{ local
   setRequestLocale(locale);
   const t = await getTranslations("Credit");
   const session = await getSession();
-  const application = session ? store.getCreditApplicationByUser(session.userId) : undefined;
+  const application = session ? await store.getCreditApplicationByUser(session.userId) : undefined;
 
   return (
     <div>

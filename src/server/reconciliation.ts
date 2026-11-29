@@ -53,10 +53,10 @@ function byKey(entries: readonly LedgerEntry[], key: string): LedgerEntry | unde
   return entries.find((e) => e.idempotencyKey === key);
 }
 
-export function runReconciliation(): ReconReport {
-  const entries = store.listLedgerEntries();
-  const intents = store.listPaymentIntents();
-  const orders = store.listOrders();
+export async function runReconciliation(): Promise<ReconReport> {
+  const entries = await store.listLedgerEntries();
+  const intents = await store.listPaymentIntents();
+  const orders = await store.listOrders();
   const checks: ReconCheck[] = [];
 
   /* (a) wallet top-ups ------------------------------------------------ */
@@ -84,8 +84,14 @@ export function runReconciliation(): ReconReport {
     const flagged: ReconFlag[] = [];
     for (const order of orders) {
       if (order.status !== "active" && order.status !== "completed") continue;
-      const merchant = store.getMerchant(order.merchantId);
-      const { commission, merchantAmount } = commissionSplit(order.totalPrice, merchant?.commissionPercent ?? 0);
+      const merchant = await store.getMerchant(order.merchantId);
+      // Phase 6: replay the order's SNAPSHOT commission (taken from
+      // the merchant's plan at purchase time), not the merchant's
+      // current percent — a later plan change must not flag old orders.
+      const { commission, merchantAmount } = commissionSplit(
+        order.totalPrice,
+        order.commissionPercent ?? merchant?.commissionPercent ?? 0,
+      );
       const credit = byKey(entries, `order:${order.id}:credit`);
       if (!credit || credit.amount !== orderFinancedTotal(order) || credit.status !== "settled") {
         flagged.push({
@@ -210,20 +216,28 @@ export function runReconciliation(): ReconReport {
           flagged.push({ entityType: "intent", entityId: intent.id, expected: "top-up posting", actual: "none", detail: "verified top-up intent has no ledger posting" });
         }
       } else if (intent.purpose === "order_downpayment") {
-        const order = store.getOrder(intent.refId);
+        const order = await store.getOrder(intent.refId);
         if (!order || !byKey(entries, `order:${intent.refId}:credit`)) {
           flagged.push({ entityType: "intent", entityId: intent.id, expected: "order activation postings", actual: "none", detail: "verified down-payment intent did not activate its order" });
         }
       } else if (intent.purpose === "installment_payment") {
-        const order = store.getOrder(intent.refId);
+        const order = await store.getOrder(intent.refId);
         const inst = order?.schedule.find((i) => i.index === intent.installmentIndex);
         if (!inst || inst.status !== "paid") {
           flagged.push({ entityType: "intent", entityId: intent.id, expected: "installment paid", actual: inst ? inst.status : "order missing", detail: "verified installment intent did not settle its installment" });
         }
       } else if (intent.purpose === "order_payoff") {
-        const order = store.getOrder(intent.refId);
+        const order = await store.getOrder(intent.refId);
         if (!order || order.status !== "completed") {
           flagged.push({ entityType: "intent", entityId: intent.id, expected: "order completed", actual: order ? order.status : "order missing", detail: "verified payoff intent did not complete its order" });
+        }
+      } else if (intent.purpose === "subscription_purchase") {
+        if (!byKey(entries, `subscription:${intent.id}:charge`)) {
+          flagged.push({ entityType: "intent", entityId: intent.id, expected: "subscription charge posting", actual: "none", detail: "verified subscription intent did not book its charge" });
+        }
+      } else if (intent.purpose === "subscription_change") {
+        if (!byKey(entries, `subchange-intent:${intent.id}:charge`) && !byKey(entries, `subchange-intent:${intent.id}:external`)) {
+          flagged.push({ entityType: "intent", entityId: intent.id, expected: "plan change postings", actual: "none", detail: "verified plan-change intent did not book its charge" });
         }
       }
     }

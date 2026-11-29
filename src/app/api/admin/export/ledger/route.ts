@@ -8,9 +8,7 @@ export async function GET() {
   if ("response" in auth) return auth.response;
   const csv = buildCsv(
     ["id", "created_at", "account_id", "direction", "amount", "status", "ref_type", "ref_id", "idempotency_key", "settlement_id"],
-    store
-      .listLedgerEntries()
-      .map((e) => [e.id, e.createdAt, e.accountId, e.direction, e.amount, e.status, e.refType, e.refId, e.idempotencyKey, e.settlementId ?? ""]),
+    (await store.listLedgerEntries()).map((e) => [e.id, e.createdAt, e.accountId, e.direction, e.amount, e.status, e.refType, e.refId, e.idempotencyKey, e.settlementId ?? ""]),
   );
   return csvResponse("qestino-ledger.csv", csv);
 }
