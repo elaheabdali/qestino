@@ -1,17 +1,17 @@
 # Qestino (قسطینو)
 
-[![Live demo](https://img.shields.io/badge/live%20demo-qestino.vercel.app-0E7C7B)](https://qestino.vercel.app)
-[![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs&logoColor=white)](https://qestino.vercel.app)
+[![Live demo](https://img.shields.io/badge/live%20demo-qestino.netlify.app-0E7C7B)](https://qestino.netlify.app)
+[![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs&logoColor=white)](https://qestino.netlify.app)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://github.com/elaheabdali/qestino)
 [![CI](https://github.com/elaheabdali/qestino/actions/workflows/ci.yml/badge.svg)](https://github.com/elaheabdali/qestino/actions/workflows/ci.yml)
 [![Playwright E2E](https://img.shields.io/badge/E2E-10%20passing-brightgreen?logo=playwright&logoColor=white)](https://github.com/elaheabdali/qestino)
-[![PageSpeed](https://img.shields.io/badge/PageSpeed%20Performance%20%28desktop%29-99-brightgreen)](https://qestino.vercel.app)
+[![PageSpeed](https://img.shields.io/badge/PageSpeed%20Performance%20%28desktop%29-99-brightgreen)](https://qestino.netlify.app)
 
 **Buy now, pay in installments.** Qestino is a BNPL installment-credit platform for the Iranian market with three role panels — customer, merchant and admin. Customers apply for credit in a four-step wizard (Iranian national-code checksum, document upload, optional AI extraction of the national card), buy from merchants with a wallet down payment and a transparent installment schedule, and pay installments or settle early; merchants sell on credit with zero collection risk, receive settlement batches and payouts against a derived balance, and subscribe to plans with pro-rated mid-period changes; admins review credit applications, run settlements and refunds, and watch a reconciliation page replay the ledger's posting rules and flag any disagreement. All money lives in an append-only, derived-balance ledger with idempotency keys enforced in Postgres; payments run through the Zarinpal sandbox (or an identical mock gateway offline), notifications stream in real time over SSE, and the app is fully bilingual FA/EN with RTL/LTR.
 
 ## Live demo
 
-**Live demo: [qestino.vercel.app](https://qestino.vercel.app)** — deployed 2026-11-29 on Vercel + Neon Postgres; sign in with a demo account below (the OTP code is shown on screen in demo mode).
+**Live demo: [qestino.netlify.app](https://qestino.netlify.app)** — deployed on Netlify + Neon Postgres; sign in with a demo account below (the OTP code is shown on screen in demo mode).
 
 ## Demo accounts
 
@@ -94,7 +94,7 @@ First Load JS, measured as the sum of the JS chunks referenced by each route's i
 
 Lighthouse (performance category, mobile emulation) against the same local production build: **score 69**, LCP 3.1 s, CLS 0, TBT 1,340 ms, FCP 0.9 s. Environment caveats, stated plainly: the audit ran on a small shared-CPU sandbox VM with the app server and Chrome competing for the same cores, and the sandbox cannot reach Google Fonts, so text rendered in fallback system fonts. Treat these as a local baseline only.
 
-**Live, measured on the production deployment** ([qestino.vercel.app](https://qestino.vercel.app), PageSpeed Insights, desktop, 2026-11-29): **Performance 99 · Accessibility 96 · Best Practices 100 · SEO 100**.
+**Live, measured on the production deployment** ([qestino.netlify.app](https://qestino.netlify.app), PageSpeed Insights, desktop, 2026-11-29): **Performance 99 · Accessibility 96 · Best Practices 100 · SEO 100**.
 
 ## Phase 1 scope
 
